@@ -87,3 +87,18 @@ Every choice the spec leaves open, every Civ VI default we adopted, and every in
 
 - **Absolute cultural pull snowballed.** With pull proportional to total culture, the largest civ drew migrants until its cities ran −10 amenities. Fixed by making pull relative to the world's culture per citizen.
 - **Trade science and diffusion were too strong at the first guess** (0.12 route rate; 15% per partner capped at 45%). Trade science was about 50% of a civ's own science and diffusion saved laggards 120% of theirs, so tech gaps vanished and the tree finished by turn 250. The sweep in `results/m2-economy/summary.md` picked 0.05 and 8% / 25%.
+
+## Milestone 3: playable single player
+
+| Topic | Decision |
+| --- | --- |
+| Client build | Vite with `vite-plugin-singlefile`: `pnpm build` writes one self-contained `apps/client/dist/index.html` that runs from disk (double-click on PC or Mac) or any static host. No install step for players. |
+| Rendering | PixiJS v8 with vector-drawn hexes and glyphs (no image assets). Pointy-top hexes; pan by drag, zoom by wheel, pinch or the on-screen buttons. |
+| Rivers | Map generation now stores `riverFlow` (the downstream tile) per tile, so the renderer draws continuous rivers that merge instead of guessing edges. Rivers stop when they join an existing river. |
+| Fog of war | Each player keeps an `explored` list in state (serializable). Units reveal by sight range (2, +1 on hills); cities reveal radius 3. Unexplored tiles are hidden; explored but unseen tiles are dimmed and hide foreign units. |
+| Moving units | Tap a tile to preview the path and turn count, tap it again (or press Move) to confirm. Long paths continue automatically on later turns. |
+| No micromanagement | Builders and scouts can be set to automate; a "Units" button cycles units that still have moves; humans' automated units run during the world turn. A city with an empty queue makes civilian goods, shown as an explicit production choice with its output. |
+| Previews before commit | Production options show turns to finish and gold price; research shows the diffusion discount; trade proposals show science, gold, diffusion and the goods comparison; the export slider shows its effect on gold and home amenities. |
+| Hotseat | Several human seats in one game. The world turn runs when every human has ended their turn; a handoff screen hides the map between seats. |
+| Saves | Autosave to browser storage each turn, plus export to clipboard and import from a file or pasted text (downloads are not assumed to work in every host). |
+| Mobile | Same build works on phones: compact HUD with scrolling button rows and a bottom-sheet panel. PC and Mac are the main targets. |

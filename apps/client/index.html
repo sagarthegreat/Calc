@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Epoch strategy game</title>
+<meta name="claude:search" content="A playable hex-map strategy game prototype spanning all of history. Found cities, choose what they build, research technologies, sign trade agreements and balance civilian goods against amenities while AI rivals compete. A 4X game in the style of turn-based empire builders, with hotseat multiplayer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=Marcellus+SC&display=swap">
+</head>
+<body>
+<div id="start" hidden></div>
+<div id="game" hidden>
+  <header id="hud"></header>
+  <main id="map"></main>
+  <aside id="selection" hidden></aside>
+  <aside id="panel" hidden></aside>
+  <div class="zoom">
+    <button data-action="zoom-in" aria-label="Zoom in">+</button>
+    <button data-action="zoom-out" aria-label="Zoom out">−</button>
+    <button data-action="home" aria-label="Center on capital">⌂</button>
+  </div>
+</div>
+<div id="handoff" hidden></div>
+<div id="toast" hidden role="status"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

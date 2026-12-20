@@ -13,6 +13,7 @@ export function labGame(players = 2, balance?: DeepPartial<Balance>): GameState 
     t.mountain = false;
     t.feature = null;
     t.river = false;
+    t.riverFlow = -1;
     t.resource = null;
     t.improvement = null;
     t.owner = -1;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createGame, loadGame, saveGame, stepTurn, submit } from "../src/game";
 import { distance, neighbors, tilesInRadius } from "../src/hex";
 import { isLand } from "../src/mapgen";
+import { visibleTiles } from "../src/visibility";
 import { makeRng, random } from "../src/rng";
 import { RESOURCES } from "../src/content/terrain";
 import { TECHS, CIVICS } from "../src/content/research";
@@ -57,6 +58,20 @@ describe("map generation", () => {
     }
     for (let i = 0; i < starts.length; i++) for (let j = i + 1; j < starts.length; j++) expect(distance(a.map, starts[i], starts[j])).toBeGreaterThanOrEqual(5);
   });
+  it("rivers flow to a neighbor or into water, never in a loop", () => {
+    const g = createGame({ seed: 77, numPlayers: 4 });
+    const tiles = g.map.tiles;
+    const rivers = tiles.map((t, i) => i).filter((i) => tiles[i].riverFlow >= 0);
+    expect(rivers.length).toBeGreaterThan(0);
+    for (const i of rivers) {
+      expect(neighbors(g.map, i)).toContain(tiles[i].riverFlow);
+      let cur = i;
+      for (let steps = 0; steps <= tiles.length && tiles[cur].riverFlow >= 0 && isLand(tiles[cur]); steps++) {
+        cur = tiles[cur].riverFlow;
+        expect(steps).toBeLessThan(tiles.length);
+      }
+    }
+  });
   it("varies with the seed", () => {
     expect(saveGame(createGame({ seed: 1 }))).not.toBe(saveGame(createGame({ seed: 2 })));
   });
@@ -100,6 +115,16 @@ describe("turn loop, save and load", () => {
     const s = JSON.parse(saveGame(createGame({ seed: 1 })));
     s.version = 999;
     expect(() => loadGame(JSON.stringify(s))).toThrow();
+  });
+  it("fog of war: players start knowing only the land around their units", () => {
+    const g = createGame({ seed: 9, numPlayers: 4 });
+    const p = g.players[0];
+    const known = p.explored.filter(Boolean).length;
+    expect(known).toBeGreaterThan(0);
+    expect(known).toBeLessThan(g.map.tiles.length / 4);
+    expect(p.explored[p.originalCapitalTile]).toBe(1);
+    const visible = visibleTiles(g, 0);
+    for (const i of visible) expect(p.explored[i]).toBe(1);
   });
   it("waits for every human before processing the world turn (hotseat)", () => {
     const g = createGame({ seed: 5, numPlayers: 3, humans: [0, 1] });

@@ -100,6 +100,7 @@ export function generateMap(b: Balance, mapSize: string, numPlayers: number, rng
       mountain: land && mountains.has(i),
       feature: null,
       river: false,
+      riverFlow: -1,
       resource: null,
       improvement: null,
       pillaged: false,
@@ -170,9 +171,15 @@ export function generateMap(b: Balance, mapSize: string, numPlayers: number, rng
       visited.add(cur);
       const t = tiles[cur];
       if (!isLand(t) || t.mountain) break;
+      const joined = t.river;
       t.river = true;
       if (t.terrain === "desert" && !t.hills && t.feature === null) t.feature = "floodplain";
-      if (neighbors(dims, cur).some((v) => !isLand(tiles[v]))) break;
+      if (joined) break; // merged into an existing river
+      const mouth = neighbors(dims, cur).find((v) => !isLand(tiles[v]));
+      if (mouth !== undefined) {
+        t.riverFlow = mouth;
+        break;
+      }
       let best = -1;
       let bestE = Infinity;
       for (const v of neighbors(dims, cur)) {
@@ -184,6 +191,7 @@ export function generateMap(b: Balance, mapSize: string, numPlayers: number, rng
         }
       }
       if (best < 0) break;
+      t.riverFlow = best;
       cur = best;
     }
   }

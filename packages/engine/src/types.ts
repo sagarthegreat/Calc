@@ -22,6 +22,8 @@ export interface Tile {
   mountain: boolean;
   feature: FeatureId | null;
   river: boolean;
+  /** Downstream neighbor tile of a river tile (-1 if none). */
+  riverFlow: number;
   resource: string | null;
   improvement: ImprovementId | null;
   pillaged: boolean;

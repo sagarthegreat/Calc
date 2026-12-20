@@ -35,7 +35,7 @@ pnpm --filter @epoch/sim exec tsx src/sweep.ts --variants sweeps/m2-report.json 
 
 1. ✅ Engine skeleton: hex grid, seeded map generation, cities, yields, turn loop, save and load.
 2. ✅ Economy simulation: population, superlinear amenities, civilian goods, trade agreements, goods comparison, diffusion, migration, loyalty. Results in [`docs/M2-RESULTS.md`](docs/M2-RESULTS.md).
-3. (in progress) Playable single player: map rendering, city screen, production, research, trade and economy panels with previews, basic AI, hotseat.
+3. ✅ Playable single player: map rendering, city screen, production, research, trade and economy panels with previews, basic AI, hotseat.
 4. Combat: armies, generals, morale, war weariness, terrain, visibility, flanking, encirclement, conquest.
 5. Politics and religion.
 6. Victories with progress meters.

@@ -3,71 +3,71 @@
   "lead": [
     {
       "turn": 50,
-      "scoreRatio": 1.1871564739832037,
-      "techGap": 0.37233809523809525,
-      "techRatio": 1.057626739777417,
-      "sciRatio": 1.2978381095852085,
-      "popRatio": 1.381342969853494,
-      "sciCv": 0.19172500131418999
+      "scoreRatio": 1.187717100169962,
+      "techGap": 0.3740238095238095,
+      "techRatio": 1.0582242126607018,
+      "sciRatio": 1.2935179358295084,
+      "popRatio": 1.3787229275784612,
+      "sciCv": 0.18708722397684996
     },
     {
       "turn": 100,
-      "scoreRatio": 1.1718034536435866,
-      "techGap": 1.2875190476190481,
-      "techRatio": 1.0813041455202905,
-      "sciRatio": 1.34598964894958,
-      "popRatio": 1.3098482229536075,
-      "sciCv": 0.22624090866414465
+      "scoreRatio": 1.1727315119755715,
+      "techGap": 1.3098380952380952,
+      "techRatio": 1.0835448780412131,
+      "sciRatio": 1.3437142918513005,
+      "popRatio": 1.3108721082963395,
+      "sciCv": 0.22975670904516712
     },
     {
       "turn": 150,
-      "scoreRatio": 1.1519522025010756,
-      "techGap": 1.4327714285714288,
-      "techRatio": 1.0594626005089676,
-      "sciRatio": 1.346545625788204,
-      "popRatio": 1.2567826279881247,
-      "sciCv": 0.23133208901389213
+      "scoreRatio": 1.1546032322614566,
+      "techGap": 1.4310714285714292,
+      "techRatio": 1.0593912241948855,
+      "sciRatio": 1.3441557754028197,
+      "popRatio": 1.256322831259745,
+      "sciCv": 0.23826606857571989
     },
     {
       "turn": 200,
-      "scoreRatio": 1.162573086219144,
-      "techGap": 1.5136476190476185,
-      "techRatio": 1.0479447800321364,
-      "sciRatio": 1.2547811066329722,
-      "popRatio": 1.2632329280054644,
-      "sciCv": 0.17413364531693296
+      "scoreRatio": 1.165394376340332,
+      "techGap": 1.5341714285714287,
+      "techRatio": 1.0487414584758386,
+      "sciRatio": 1.2575028588886892,
+      "popRatio": 1.2656818057599344,
+      "sciCv": 0.18233378543231213
     },
     {
       "turn": 250,
-      "scoreRatio": 1.1974230738201281,
-      "techGap": 1.4634666666666665,
-      "techRatio": 1.038884550311239,
-      "sciRatio": 1.2585907128136193,
-      "popRatio": 1.2681511007841584,
-      "sciCv": 0.17411934243145838
+      "scoreRatio": 1.2004124443674449,
+      "techGap": 1.516157142857144,
+      "techRatio": 1.0404387091222311,
+      "sciRatio": 1.25245169572244,
+      "popRatio": 1.2726624197612637,
+      "sciCv": 0.18052775685241076
     }
   ],
-  "leadGrewShare": 0.608,
-  "leaderPersistence": 0.564,
+  "leadGrewShare": 0.624,
+  "leaderPersistence": 0.512,
   "refusal": {
     "pairs": 250,
-    "paysOffShare": 0.432,
+    "paysOffShare": 0.424,
     "paysOffTechShare": 0,
-    "paysOffAbsShare": 0.412,
-    "meanAbsScoreDelta": -3.884,
-    "othersScoreDelta": -0.3330952380952379,
-    "meanSciDelta": -0.22488438939382133,
-    "meanShareDelta": -0.00218208188525444,
-    "meanTechDelta": -4.856,
-    "meanRankDelta": -0.1,
+    "paysOffAbsShare": 0.396,
+    "meanAbsScoreDelta": -4.512,
+    "othersScoreDelta": -0.8776190476190479,
+    "meanSciDelta": -0.22214985438611615,
+    "meanShareDelta": -0.0021690618625522847,
+    "meanTechDelta": -4.732,
+    "meanRankDelta": -0.112,
     "byCivs": {
       "4": {
         "n": 50,
-        "paysOff": 25
+        "paysOff": 19
       },
       "5": {
         "n": 50,
-        "paysOff": 20
+        "paysOff": 27
       },
       "6": {
         "n": 50,
@@ -75,47 +75,47 @@
       },
       "7": {
         "n": 50,
-        "paysOff": 20
+        "paysOff": 24
       },
       "8": {
         "n": 50,
-        "paysOff": 23
+        "paysOff": 16
       }
     }
   },
   "split": {
-    "strongSci": 3489465.7238307423,
-    "strongGold": 2112323.2053994704,
-    "strongDiff": 1310537.750279702,
-    "weakSci": 3057271.0141370143,
-    "weakGold": 294808.81286068115,
-    "weakDiff": 5782269.94803377,
-    "leaderSci": 1260276.508194619,
-    "leaderGold": 925188.9778795718,
-    "leaderDiff": 403682.8900490591,
-    "laggardSci": 796041.2793653148,
-    "laggardGold": -24037.203037540603,
-    "laggardDiff": 1553118.3423893242,
-    "leaderBaseSci": 5591540.698000001,
-    "laggardBaseSci": 3089940.3567500003,
-    "strongTotal": 6912326.679509915,
-    "weakTotal": 9134349.775031466,
-    "strongToWeak": 0.7567398719944577,
-    "weakDiffShare": 0.633024800937607
+    "strongSci": 3489882.379446438,
+    "strongGold": 2073459.4723194456,
+    "strongDiff": 1282972.8674736058,
+    "weakSci": 3045095.9603777207,
+    "weakGold": 332183.9078042869,
+    "weakDiff": 5738512.05034852,
+    "leaderSci": 1257362.4065627481,
+    "leaderGold": 877117.9580243881,
+    "leaderDiff": 413450.08517137635,
+    "laggardSci": 784742.5212411855,
+    "laggardGold": 1654.3209122404,
+    "laggardDiff": 1530818.0654471556,
+    "leaderBaseSci": 5567159.4590000035,
+    "laggardBaseSci": 3005536.0537500014,
+    "strongTotal": 6846314.71923949,
+    "weakTotal": 9115791.918530528,
+    "strongToWeak": 0.7510389421375824,
+    "weakDiffShare": 0.6295132777968865
   },
   "pacing": {
-    "techsAt100": 15.97648095238096,
-    "techsAt200": 31.762352380952382,
-    "techsFinal": 37.87253333333333,
-    "avgPopFinal": 87.39662380952373,
-    "avgCitiesFinal": 8.794409523809522,
-    "flipsPerGame": 0.076,
-    "crossBorderMigrantsPerGame": 49.248,
-    "goodsCityShare": 0.2988220578449189,
-    "avgGoodsPerCitizen": 0.3110846734518742,
-    "avgAmenityBalance": 1.0691934963231844,
-    "avgPartners": 3.734324723809524,
+    "techsAt100": 15.826161904761914,
+    "techsAt200": 31.66582857142857,
+    "techsFinal": 37.795842857142866,
+    "avgPopFinal": 87.42469047619053,
+    "avgCitiesFinal": 8.75810476190476,
+    "flipsPerGame": 0.088,
+    "crossBorderMigrantsPerGame": 46.96,
+    "goodsCityShare": 0.3005480985796079,
+    "avgGoodsPerCitizen": 0.31563178880384907,
+    "avgAmenityBalance": 1.122531246444323,
+    "avgPartners": 3.7227642285714313,
     "eliminationsPerGame": 0,
-    "medianMsPerGame": 1333
+    "medianMsPerGame": 1270.5
   }
 }
