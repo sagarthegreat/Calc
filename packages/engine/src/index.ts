@@ -20,3 +20,5 @@ export * from "./content/civs";
 export * from "./query";
 export * from "./visibility";
 export * from "./automation";
+export * from "./combat";
+export * from "./ai-military";

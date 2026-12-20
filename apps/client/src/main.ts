@@ -43,6 +43,28 @@ import {
   TERRAIN,
   FEATURES,
   tileYields,
+  PROMOTIONS,
+  armyCap,
+  atWar,
+  canMakePeace,
+  canRaze,
+  findWar,
+  maxGenerals,
+  generalCount,
+  maxWallHp,
+  militaryMaintenance,
+  moraleMultiplier,
+  previewAttack,
+  promotionsAvailable,
+  unitVisibleTo,
+  upgradeCost,
+  veteranLevel,
+  wearinessMood,
+  leadType,
+  distance,
+  type AttackPreview,
+  type Strength,
+  type Unit,
 } from "@epoch/engine";
 import { createMap, type MapView } from "./map";
 
@@ -52,7 +74,7 @@ const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;"
 const n1 = (x: number) => (Math.abs(x) >= 100 ? Math.round(x).toString() : (Math.round(x * 10) / 10).toString());
 const sign = (x: number) => (x >= 0 ? "+" : "") + n1(x);
 const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
-const SAVE_KEY = "epoch-4x-save-v1";
+const SAVE_KEY = "epoch-4x-save-v2";
 
 
 // ---------------- app state ----------------
@@ -60,6 +82,8 @@ interface Sel {
   unit?: number;
   tile?: number;
   path?: number[];
+  /** Tile of a planned attack (second tap confirms). */
+  attack?: number;
 }
 const ui = {
   game: null as GameState | null,
@@ -190,7 +214,15 @@ function autosave(): void {
 
 function endTurn(): void {
   const before = g().turn;
+  const viewer = ui.viewer;
   run({ type: "endTurn", player: ui.viewer });
+  if (g().turn !== before) {
+    // Tell the player what others did to them during the round.
+    const important = g().events.filter(
+      (e) => e.player === viewer && e.turn === before && ["war", "peace", "battle", "combat", "conquest", "flip", "eliminated"].includes(e.kind) && !/^(Your army|You )/.test(e.text),
+    );
+    if (important.length) flash(important.slice(-2).map((e) => e.text).join(" · ") + (important.length > 2 ? ` (+${important.length - 2} more in Log)` : ""));
+  }
   ui.sel = {};
   const next = humans().find((p) => !p.endedTurn);
   if (g().turn !== before) {
@@ -230,6 +262,21 @@ function onTap(tile: number): void {
   const unitsHere = game.units.filter((u) => u.tile === tile && u.owner === ui.viewer);
   const city = game.cities.find((c) => c.tile === tile);
   const selected = sel.unit !== undefined ? game.units.find((u) => u.id === sel.unit) : undefined;
+
+  // An army tapping a visible enemy (or a foreign city) in range plans an attack; a second tap strikes.
+  if (selected?.army && tile !== selected.tile && hasForeignTarget(tile)) {
+    const d = distance(game.map, selected.tile, tile);
+    if (d <= 2) {
+      if (sel.attack === tile) {
+        const pv = previewAttack(game, selected, tile);
+        if (pv.ok && pv.capture && pv.target === "city") {
+          flash("Choose Keep or Raze in the army card.");
+        } else doAttack(selected.id, tile, false);
+      } else ui.sel = { unit: selected.id, tile: selected.tile, attack: tile };
+      render();
+      return;
+    }
+  }
 
   if (selected && tile !== selected.tile && !unitsHere.length && !(city && city.owner === ui.viewer)) {
     // Second tap on the same destination confirms the move.
@@ -287,6 +334,7 @@ function renderHud(): void {
       <span title="Culture per turn">Cul <b>${n1(s.yields.culture)}</b></span>
       <span title="Faith">Faith <b>${Math.round(p.faith)}</b></span>
       <span title="National mood sets a flat amenity bonus in every city and the base morale of armies">Mood <b>${esc(band.name)}</b></span>
+      ${p.atWarWith.length ? `<span class="bad" title="At war with ${esc(p.atWarWith.map((x) => g().players[x].name).join(", "))}. War weariness ${Math.round(p.warWeariness)} lowers national mood by ${n1(-wearinessMood(g(), p))}.">At war</span>` : p.warWeariness > 0 ? `<span title="War weariness fades in peace">Weariness ${Math.round(p.warWeariness)}</span>` : ""}
     </div>
     <div class="hud-research">
       <button data-action="open:research" class="${tech ? "" : "attn"}"><span class="bar" style="width:${techPct}%"></span>${tech ? esc(tech.name) + ` · ${turnsToResearch(g(), p.id, tech.id, "tech")}t` : "Choose research"}</button>
@@ -297,7 +345,7 @@ function renderHud(): void {
       <button data-action="open:trade">Trade${pending ? ` <span class="badge">${pending}</span>` : ""}</button>
       <button data-action="open:economy">Economy</button>
       <button data-action="open:government">Government</button>
-      <button data-action="open:rivals">Rivals</button>
+      <button data-action="open:rivals">Rivals${g().peaceProposals.some((x) => x.to === p.id) ? ` <span class="badge">!</span>` : ""}</button>
       <button data-action="open:log">Log</button>
       <button data-action="open:menu">Menu</button>
     </nav>
@@ -306,7 +354,124 @@ function renderHud(): void {
 
 /** Own units that still have moves, are not automated and have no standing move order. */
 function idleUnits() {
-  return g().units.filter((u) => u.owner === ui.viewer && u.moves > 0 && !u.automated && u.target < 0 && UNITS[u.type].role !== "military");
+  const war = me().atWarWith.length > 0;
+  return g().units.filter(
+    (u) => u.owner === ui.viewer && u.moves > 0 && !u.automated && u.target < 0 && (!u.army || (war && !u.army.pinned && u.army.morale > 0)),
+  );
+}
+
+/** A visible foreign army, unit or a foreign city stands on this tile. */
+function hasForeignTarget(tile: number): boolean {
+  const game = g();
+  if (game.cities.some((c) => c.tile === tile && c.owner !== ui.viewer)) return true;
+  return game.units.some((u) => u.tile === tile && u.owner !== ui.viewer && unitVisibleTo(game, ui.viewer, u));
+}
+
+function doAttack(unit: number, tile: number, raze: boolean): void {
+  const game = g();
+  const u = game.units.find((x) => x.id === unit);
+  const target = game.cities.find((c) => c.tile === tile) ?? game.units.find((x) => x.tile === tile && x.owner !== ui.viewer);
+  const owner = target ? ("pop" in target ? target.owner : target.owner) : -1;
+  if (owner >= 0 && !atWar(game, ui.viewer, owner)) {
+    flash(`You are at peace with ${game.players[owner].name}. Declare war in Rivals first.`);
+    return;
+  }
+  const mark = game.events[game.events.length - 1];
+  if (run({ type: "attack", player: ui.viewer, unit, tile, raze })) {
+    const from = mark ? game.events.lastIndexOf(mark) + 1 : 0;
+    const news = game.events.slice(from).filter((e) => e.player === ui.viewer).map((e) => e.text);
+    flash(news.slice(-2).join(" · ") || "Attacked.");
+    const still = game.units.find((x) => x.id === unit);
+    ui.sel = still ? { unit, tile: still.tile } : {};
+  } else if (u) ui.sel = { unit, tile: u.tile };
+}
+
+function pct(x: number): string {
+  return (x >= 0 ? "+" : "") + Math.round(x * 100) + "%";
+}
+
+function strengthLines(s: Strength): string {
+  const mods = s.mods.filter((m) => m.pct !== 0).map((m) => `${esc(m.label)} ${pct(m.pct)}`);
+  mods.push(`morale ${Math.round(s.morale)} → ×${s.moraleMult.toFixed(2)}`);
+  return `<b>${n1(s.total)}</b> <span class="muted">(base ${n1(s.base)}; ${mods.join(", ")})</span>`;
+}
+
+function attackPreviewHtml(u: Unit, tile: number): string {
+  const game = g();
+  const pv: AttackPreview = previewAttack(game, u, tile);
+  if (!pv.ok) {
+    const city = game.cities.find((c) => c.tile === tile);
+    const owner = city?.owner ?? game.units.find((x) => x.tile === tile && x.owner !== ui.viewer)?.owner;
+    const peace = owner !== undefined && !atWar(game, ui.viewer, owner);
+    return `<div class="preview"><p class="warn">${esc(pv.error ?? "Cannot attack")}${peace ? " — declare war in Rivals first." : ""}</p></div>`;
+  }
+  const target = pv.target === "city" ? game.cities.find((c) => c.tile === tile)!.name : pv.target === "army" ? `${game.players[pv.targetOwner].name} army` : "civilians";
+  if (pv.target === "civilian") {
+    return `<div class="preview"><p>Capture ${esc(game.players[pv.targetOwner].name)} civilians here.</p><div class="acts"><button class="primary" data-action="attack:${u.id}:${tile}:0">Capture</button></div></div>`;
+  }
+  const city = game.cities.find((c) => c.tile === tile);
+  const lines = [
+    `<p><b>${pv.mode === "melee" ? "Melee" : "Ranged"} attack on ${esc(target)}</b>${pv.ambush ? ` <span class="good">Ambush!</span>` : ""}</p>`,
+    `<p>You: ${strengthLines(pv.attacker)}</p>`,
+    `<p>They: ${pv.defender ? strengthLines(pv.defender) : "–"}</p>`,
+    `<p>Expected damage: deal <b class="good">${Math.round(pv.damageToDefender)}</b>${pv.wallDamage ? ` (+${Math.round(pv.wallDamage)} to walls)` : ""}, take <b class="${pv.damageToAttacker > 40 ? "bad" : ""}">${Math.round(pv.damageToAttacker)}</b> (±20%).</p>`,
+  ];
+  if (pv.capture) lines.push(`<p class="good">This attack takes the city.</p>`);
+  let acts = `<button class="primary" data-action="attack:${u.id}:${tile}:0">${pv.capture ? "Attack and keep" : "Attack"}</button>`;
+  if (pv.capture && city && canRaze(city)) acts += `<button data-action="attack:${u.id}:${tile}:1">Attack and raze</button>`;
+  return `<div class="preview">${lines.join("")}<div class="acts">${acts}</div></div>`;
+}
+
+function armyCard(u: Unit): string {
+  const game = g();
+  const a = u.army!;
+  const p = me();
+  const lead = UNITS[leadType(u)];
+  const members = a.members
+    .map((m, k) => {
+      const d = UNITS[m];
+      const st = d.ranged ? `${d.strength}/${d.ranged} ranged` : `${d.strength}`;
+      return `<li>${esc(d.name)} <span class="muted">${d.cls} · ${st}</span>${a.members.length > 1 ? ` <button class="mini" data-action="split:${u.id}:${k}" title="Detach this unit as its own army">Split</button>` : ""}</li>`;
+    })
+    .join("");
+  const status: string[] = [];
+  if (a.pinned) status.push(`<span class="warn">Pinned: hit in melee, cannot move away this turn</span>`);
+  if (a.encircled) status.push(`<span class="bad">Encircled: loses morale every turn, surrenders at 0</span>`);
+  if (a.fortify >= 1) status.push(`<span class="good">Fortified +10% defense</span>`);
+  if (a.morale <= 0) status.push(`<span class="bad">Morale 0: cannot fight</span>`);
+  const acts: string[] = [];
+  const preview = ui.sel.attack !== undefined ? attackPreviewHtml(u, ui.sel.attack) : "";
+  if (ui.sel.path && ui.sel.tile !== u.tile) acts.push(`<button class="primary" data-action="move:${u.id}:${ui.sel.tile}">Move here (${ui.sel.path.length} tiles)</button>`);
+  // Merge with own armies on or next to this tile.
+  for (const o of game.units.filter((x) => x.owner === p.id && x.id !== u.id && distance(game.map, x.tile, u.tile) <= 1)) {
+    if (o.army && o.army.members.length + a.members.length <= armyCap(game, o)) acts.push(`<button data-action="merge:${u.id}:${o.id}" title="Join that army (up to ${armyCap(game, o)} units)">Merge into ${esc(UNITS[leadType(o)].name)} army</button>`);
+    if (!o.army && o.type === "general" && !a.general) acts.push(`<button data-action="merge:${o.id}:${u.id}">Take General</button>`);
+  }
+  const cost = upgradeCost(game, u);
+  if (cost > 0) acts.push(`<button data-action="upgrade:${u.id}" ${p.gold >= cost && game.map.tiles[u.tile].owner === p.id ? "" : "disabled"} title="Upgrade every unit with a newer version (inside your borders)">Upgrade (${cost}g)</button>`);
+  for (const k of promotionsAvailable(game, u)) acts.push(`<button data-action="promote:${u.id}:${k}" title="${esc(PROMOTIONS[k].tooltip)}">Promote: ${esc(PROMOTIONS[k].name)}</button>`);
+  acts.push(`<button data-action="disband:${u.id}">Disband</button>`);
+  const vet = veteranLevel(game, u);
+  return `<h3>${esc(lead.name)} army <span class="muted">${a.members.length}/${armyCap(game, u)}</span></h3>
+    <div class="kv"><span>Health</span><b>${u.hp}/100</b><span>Morale</span><b title="Morale scales combat strength: 0 means the army cannot fight">${Math.round(a.morale)} (strength ×${moraleMultiplier(game, a.morale).toFixed(2)})</b><span>Moves</span><b>${n1(u.moves)}/${Math.min(...a.members.map((m) => UNITS[m].moves))}</b></div>
+    ${status.length ? `<p>${status.join(" · ")}</p>` : ""}
+    ${preview}
+    <div class="acts">${acts.join("")}</div>
+    <p class="hint">Tap a tile to plan a move; tap an enemy within ${lead.ranged ? 2 : 1} to preview an attack, tap again to strike.</p>
+    <ul class="members">${members}</ul>
+    <p class="muted">${a.general ? `Led by ${esc(a.general)} (+10 morale, morale losses −40%).` : "No general: holds 2 units."} ${a.xp} xp${vet ? ` · veteran ${vet}` : ""}${a.promotions.length ? " · " + a.promotions.map((k) => PROMOTIONS[k].name).join(", ") : ""}</p>
+    ${tileInfo(u.tile)}`;
+}
+
+function foreignUnitCard(u: Unit): string {
+  const game = g();
+  const owner = game.players[u.owner];
+  if (!u.army) return `<h3>${esc(owner.name)} ${esc(UNITS[u.type].name)}</h3>${tileInfo(u.tile)}`;
+  const list = u.army.members.map((m) => UNITS[m].name).join(", ");
+  const sel = game.units.find((x) => x.id === ui.sel.unit && x.owner === ui.viewer);
+  return `<h3 style="color:${hex(owner.color)}">${esc(owner.name)} army</h3><p>${esc(list)}${u.army.general ? " · general" : ""}</p>
+    <div class="kv"><span>Health</span><b>${u.hp}/100</b><span>Morale</span><b>${Math.round(u.army.morale)}</b><span>Relation</span><b class="${atWar(game, ui.viewer, u.owner) ? "bad" : ""}">${atWar(game, ui.viewer, u.owner) ? "At war" : "At peace"}</b></div>
+    ${sel?.army ? attackPreviewHtml(sel, u.tile) : ""}${tileInfo(u.tile)}`;
 }
 
 function tileInfo(tile: number): string {
@@ -327,6 +492,11 @@ function renderSelection(): void {
   const el = $("#selection");
   const game = g();
   const u = ui.sel.unit !== undefined ? game.units.find((x) => x.id === ui.sel.unit) : undefined;
+  if (u && u.owner === ui.viewer && u.army) {
+    el.innerHTML = armyCard(u);
+    el.hidden = false;
+    return;
+  }
   if (u && u.owner === ui.viewer) {
     const def = UNITS[u.type];
     const acts: string[] = [];
@@ -345,7 +515,13 @@ function renderSelection(): void {
       <p class="hint">Tap a tile to plan a move, tap it again (or press Move) to go.</p><div class="acts">${acts.join("")}</div>${tileInfo(u.tile)}`;
     el.hidden = false;
   } else if (ui.sel.tile !== undefined) {
-    el.innerHTML = tileInfo(ui.sel.tile);
+    const foreign = game.units.find((x) => x.tile === ui.sel.tile && x.owner !== ui.viewer && unitVisibleTo(game, ui.viewer, x));
+    const fc = game.cities.find((c) => c.tile === ui.sel.tile && c.owner !== ui.viewer);
+    if (foreign) el.innerHTML = foreignUnitCard(foreign);
+    else if (fc && me().explored[fc.tile]) {
+      const o = game.players[fc.owner];
+      el.innerHTML = `<h3 style="color:${hex(o.color)}">${esc(fc.name)}</h3><p>${esc(o.name)} · pop ${fc.pop}</p><div class="kv"><span>Health</span><b>${fc.hp}/${game.balance.combat.city.hp}</b><span>Walls</span><b>${maxWallHp(fc) ? `${fc.wallHp}/${maxWallHp(fc)}` : "none"}</b></div>${tileInfo(fc.tile)}`;
+    } else el.innerHTML = tileInfo(ui.sel.tile);
     el.hidden = false;
   } else {
     el.hidden = true;
@@ -383,6 +559,10 @@ function itemName(item: BuildItem): string {
   return item.kind === "unit" ? UNITS[item.id].name : item.kind === "building" ? BUILDINGS[item.id].name : DISTRICTS[item.id].name;
 }
 function itemTip(item: BuildItem): string {
+  if (item.kind === "unit" && UNITS[item.id].role === "military") {
+    const d = UNITS[item.id];
+    return `${d.cls}, strength ${d.strength}${d.ranged ? `, ranged ${d.ranged}` : ""}, ${d.moves} moves. ${d.tooltip}`;
+  }
   return item.kind === "unit" ? UNITS[item.id].tooltip : item.kind === "building" ? BUILDINGS[item.id].tooltip : DISTRICTS[item.id].tooltip;
 }
 
@@ -426,6 +606,7 @@ function cityPanel(id: number): string {
       <span>Housing</span><b>${c.pop}/${housing}${c.pop >= housing ? " (full: growth stops)" : ""}</b>
       <span>Amenities</span><b class="${am.amenityBalance < 0 ? "bad" : "good"}">${last ? `${n1(am.amenitySupply)} supply − ${n1(am.amenityDemand)} demand = ${sign(am.amenityBalance)}` : "counted at the end of the turn"}</b>
       <span>Attraction</span><b>${last ? n1(am.attraction) : "–"}</b>
+      <span>Defense</span><b>${c.hp}/${game.balance.combat.city.hp} health${maxWallHp(c) ? ` · walls ${c.wallHp}/${maxWallHp(c)}` : " · no walls"}</b>
     </div>
     <p class="explain">Demand per citizen grows faster than population. A deficit stops growth and slowly empties the city down to 1; higher attraction than nearby cities pulls migrants in.</p>
     ${loyaltyNote}
@@ -580,15 +761,61 @@ function governmentPanel(): string {
 // ---------------- rivals & log ----------------
 function rivalsPanel(): string {
   const game = g();
+  const p = me();
   const rows = [...game.players]
     .sort((a, b) => b.stats.score - a.stats.score)
     .map((q) => {
-      const metOrMe = q.id === ui.viewer || me().met.includes(q.id);
-      return `<tr style="--c:${hex(q.color)}"><td><span class="chip"></span>${metOrMe ? esc(q.name) : "Unmet civ"}${q.alive ? "" : " (gone)"}</td><td>${q.stats.score}</td><td>${techCount(q)}</td><td>${q.stats.totalPop}</td><td>${q.stats.cities}</td><td>${metOrMe ? esc(GOVERNMENTS[q.government].name) : "?"}</td></tr>`;
+      const metOrMe = q.id === ui.viewer || p.met.includes(q.id);
+      return `<tr style="--c:${hex(q.color)}"><td><span class="chip"></span>${metOrMe ? esc(q.name) : "Unmet civ"}${q.alive ? "" : " (gone)"}</td><td>${q.stats.score}</td><td>${techCount(q)}</td><td>${q.stats.totalPop}</td><td>${q.stats.cities}</td><td>${metOrMe ? q.stats.militaryPower : "?"}</td><td>${metOrMe ? esc(GOVERNMENTS[q.government].name) : "?"}</td></tr>`;
     })
     .join("");
   const winner = game.winner ? `<p class="good">${esc(game.players[game.winner.player].name)} won (${esc(game.winner.kind)}).</p>` : `<p class="muted">The game ends at turn ${game.settings.maxTurns}; the highest score wins until the other victories arrive.</p>`;
-  return `<h2>Rivals</h2>${winner}<div class="scroll"><table class="stack"><thead><tr><th>Civ</th><th>Score</th><th>Techs</th><th>Pop</th><th>Cities</th><th>Government</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const incoming = game.peaceProposals
+    .filter((x) => x.to === p.id)
+    .map((pr) => {
+      const from = game.players[pr.from];
+      const terms: string[] = [];
+      if (pr.gold > 0) terms.push(`they pay you ${pr.gold} gold`);
+      if (pr.gold < 0) terms.push(`you pay ${-pr.gold} gold`);
+      for (const id of pr.citiesGiven) terms.push(`you receive ${game.cities.find((c) => c.id === id)?.name ?? "a city"}`);
+      for (const id of pr.citiesAsked) terms.push(`you give ${game.cities.find((c) => c.id === id)?.name ?? "a city"}`);
+      return `<div class="proposal"><p><b>${esc(from.name)}</b> offers peace${terms.length ? ": " + esc(terms.join(", ")) : " (white peace)"}.</p><div class="acts"><button class="primary" data-action="peace-accept:${pr.from}">Accept</button><button data-action="peace-decline:${pr.from}">Decline</button></div></div>`;
+    })
+    .join("");
+  const diplo = game.players
+    .filter((q) => q.alive && q.id !== p.id && p.met.includes(q.id))
+    .map((q) => {
+      if (atWar(game, p.id, q.id)) {
+        const w = findWar(game, p.id, q.id)!;
+        const side = w.a === p.id ? 0 : 1;
+        const can = canMakePeace(game, p.id, q.id);
+        const theirCities = game.cities.filter((c) => c.owner === q.id && !c.isOriginalCapital);
+        const asks = theirCities
+          .filter((c) => game.units.some((u) => u.owner === p.id && u.army && distance(game.map, u.tile, c.tile) <= 2))
+          .slice(0, 2)
+          .map((c) => `<button data-action="peace:${q.id}:0:${c.id}" ${can ? "" : "disabled"}>Peace for ${esc(c.name)}</button>`)
+          .join("");
+        return `<div class="proposal"><p><b class="bad">At war</b> with <b>${esc(q.name)}</b> since turn ${w.since}${w.aggressor === p.id ? " (you declared)" : ""}. Units lost: you ${w.unitsLost[side]}, them ${w.unitsLost[1 - side]}. Cities lost: you ${w.citiesLost[side]}, them ${w.citiesLost[1 - side]}.</p>
+          <p class="explain">${can ? "Peace: armies inside each other's borders go home; cities stay where they are unless the terms move them." : `Peace can be offered after ${game.balance.combat.minWarTurnsBeforePeace} turns of war.`}</p>
+          <div class="acts"><button data-action="peace:${q.id}:0" ${can ? "" : "disabled"}>Offer white peace</button><button data-action="peace:${q.id}:100" ${can && p.gold >= 100 ? "" : "disabled"}>Offer peace + 100 gold</button>${asks}</div></div>`;
+      }
+      const trading = game.trade.some((t) => (t.a === p.id && t.b === q.id) || (t.b === p.id && t.a === q.id));
+      const effects = [
+        trading ? "your trade agreement ends (and its science, gold and goods)" : null,
+        p.openBordersTo.includes(q.id) || q.openBordersTo.includes(p.id) ? "open borders close" : null,
+        `war weariness builds by about ${game.balance.combat.weariness.perTurnAtWar}/turn plus losses, lowering mood and so every army's base morale`,
+      ].filter(Boolean);
+      return `<div class="proposal"><p><b>${esc(q.name)}</b> · at peace · their army ${q.stats.militaryPower} vs yours ${p.stats.militaryPower}</p>
+        <p class="explain">Declaring war: ${esc(effects.join("; "))}.</p>
+        <div class="acts"><button class="danger" data-action="declare-war:${q.id}">Declare war</button></div></div>`;
+    })
+    .join("");
+  const maint = militaryMaintenance(game, p.id);
+  return `<h2>Rivals</h2>${winner}${incoming}
+    <div class="scroll"><table class="stack"><thead><tr><th>Civ</th><th>Score</th><th>Techs</th><th>Pop</th><th>Cities</th><th>Army</th><th>Government</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <h3>War and peace</h3>
+    <p class="explain">No deal binds anyone: any agreement can be broken. Army upkeep: ${maint} gold/turn. Generals: ${generalCount(game, p.id)}/${maxGenerals(game, p.id)}. War weariness: ${Math.round(p.warWeariness)} (mood ${n1(wearinessMood(game, p))}).</p>
+    ${diplo || "<p class='muted'>Meet other civs to deal with them.</p>"}`;
 }
 
 function logPanel(): string {
@@ -693,6 +920,45 @@ document.addEventListener("click", (e) => {
     case "move":
       run({ type: "moveUnit", player: pid, unit: Number(a), to: Number(b) });
       ui.sel = { unit: Number(a), tile: g().units.find((x) => x.id === Number(a))?.tile };
+      break;
+    case "attack":
+      doAttack(Number(a), Number(b), c === "1");
+      break;
+    case "merge":
+      run({ type: "mergeArmy", player: pid, unit: Number(a), into: Number(b) });
+      ui.sel = { unit: Number(b), tile: g().units.find((x) => x.id === Number(b))?.tile };
+      break;
+    case "split":
+      run({ type: "splitArmy", player: pid, unit: Number(a), member: Number(b) });
+      break;
+    case "upgrade":
+      run({ type: "upgradeArmy", player: pid, unit: Number(a) });
+      break;
+    case "promote":
+      run({ type: "promote", player: pid, unit: Number(a), promotion: b });
+      break;
+    case "declare-war": {
+      const q = g().players[Number(a)];
+      if (btn.dataset.confirm !== "1") {
+        btn.dataset.confirm = "1";
+        btn.textContent = `Confirm war on ${q.name}`;
+        return;
+      }
+      run({ type: "declareWar", player: pid, target: q.id });
+      break;
+    }
+    case "peace": {
+      const q = g().players[Number(a)];
+      const before = me().atWarWith.includes(q.id);
+      run({ type: "proposePeace", player: pid, to: q.id, gold: Number(b) || 0, citiesAsked: c ? [Number(c)] : [] });
+      if (!q.isHuman) flash(before && !me().atWarWith.includes(q.id) ? `${q.name} accepted peace.` : `${q.name} refused.`);
+      break;
+    }
+    case "peace-accept":
+      run({ type: "respondPeace", player: pid, from: Number(a), accept: true });
+      break;
+    case "peace-decline":
+      run({ type: "respondPeace", player: pid, from: Number(a), accept: false });
       break;
     case "disband":
       run({ type: "disband", player: pid, unit: Number(a) });

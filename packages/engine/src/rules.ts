@@ -2,6 +2,7 @@
  * Static rule helpers shared by the turn processor, commands, AI and UI previews.
  * Everything here is a pure function of state.
  */
+import { generalCount, maxGenerals } from "./combat";
 import { BUILDINGS, DISTRICTS, type DistrictDef } from "./content/buildings";
 import { CIV_BY_ID, hasAbility } from "./content/civs";
 import { GOVERNMENTS } from "./content/governments";
@@ -267,6 +268,7 @@ export function canBuild(state: GameState, city: City, item: { kind: string; id:
     const u = UNITS[item.id];
     if (!u || !knows(p, u)) return false;
     if (u.role === "messenger" || u.role === "religious") return false;
+    if (u.role === "general" && generalCount(state, p.id) + queuedGenerals(state, p.id, city.id) >= maxGenerals(state, p.id)) return false;
     return true;
   }
   if (item.kind === "district") {
@@ -348,4 +350,8 @@ export function canFoundCityAt(state: GameState, tile: number, pid: number): boo
   if (t.owner >= 0 && t.owner !== pid) return false;
   const minD = state.balance.city.minCityDistance;
   return state.cities.every((c) => distance(state.map, c.tile, tile) >= minD);
+}
+
+function queuedGenerals(state: GameState, pid: number, exceptCity: number): number {
+  return state.cities.filter((c) => c.owner === pid && c.id !== exceptCity && c.queue[0]?.id === "general").length;
 }

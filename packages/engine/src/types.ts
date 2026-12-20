@@ -82,6 +82,15 @@ export interface PlayerStats {
   migrantsIn: number;
   migrantsOut: number;
   score: number;
+  /** Strength-weighted size of all armies. */
+  militaryPower: number;
+  /** Running totals. */
+  unitsKilled: number;
+  unitsLost: number;
+  citiesCaptured: number;
+  citiesLost: number;
+  warsDeclared: number;
+  maintenance: number;
 }
 
 export interface Player {
@@ -117,6 +126,11 @@ export interface Player {
   stats: PlayerStats;
   /** Fog of war: 1 where this player has ever seen the tile. */
   explored: number[];
+  /** Builds with every turn of war and every loss; lowers national mood. */
+  warWeariness: number;
+  /** Temporary national mood changes (for example after a conquest). */
+  moodEffects: MoodEffect[];
+  generalsCommissioned: number;
   /** AI-only knobs (also used by the simulator for experiments). */
   ai: {
     refuseTrade: boolean;
@@ -162,6 +176,11 @@ export interface City {
   migrationPoints: number;
   foundedTurn: number;
   isOriginalCapital: boolean;
+  /** City health; at 0 (with walls down) a melee army can capture it. */
+  hp: number;
+  wallHp: number;
+  /** Last turn the city was attacked (no repairs that turn). */
+  lastHitTurn: number;
   workedTiles: number[];
   last: CityYieldBreakdown;
 }
@@ -178,6 +197,57 @@ export interface Unit {
   automated: boolean;
   /** Destination for multi-turn moves. */
   target: number;
+  /** Set for military units: the map entity is an army of one or more units. */
+  army?: Army;
+}
+
+/** An army: a few units that move and fight as one, optionally led by a general. Health is shared (Unit.hp). */
+export interface Army {
+  /** Unit type ids of the members. */
+  members: string[];
+  /** The leading general's name, or null. */
+  general: string | null;
+  morale: number;
+  xp: number;
+  promotions: string[];
+  /** Turns spent without moving (fortified when at least 1). */
+  fortify: number;
+  /** At-war players this army was hidden from at the start of the turn (ambush check). */
+  hiddenFrom: number[];
+  /** Hit in melee: cannot move away until its owner's next turn ends. */
+  pinned: boolean;
+  encircled: boolean;
+  /** Fought (attacked or was attacked) this turn: no healing. */
+  fought: boolean;
+}
+
+export interface War {
+  a: number;
+  b: number;
+  /** Who declared it. */
+  aggressor: number;
+  since: number;
+  /** Per side (index 0 = a, 1 = b): units lost and cities lost. */
+  unitsLost: [number, number];
+  citiesLost: [number, number];
+}
+
+export interface PeaceProposal {
+  from: number;
+  to: number;
+  turn: number;
+  /** Gold paid by the proposer (negative: paid to the proposer). */
+  gold: number;
+  /** City ids the proposer hands over. */
+  citiesGiven: number[];
+  /** City ids the proposer asks for. */
+  citiesAsked: number[];
+}
+
+export interface MoodEffect {
+  amount: number;
+  until: number;
+  reason: string;
 }
 
 export interface TradeAgreement {
@@ -226,6 +296,8 @@ export interface GameState {
   nextUnitId: number;
   trade: TradeAgreement[];
   proposals: TradeProposal[];
+  wars: War[];
+  peaceProposals: PeaceProposal[];
   events: GameEvent[];
   winner: { player: number; kind: string } | null;
 }

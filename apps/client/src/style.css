@@ -81,6 +81,14 @@ aside {
 #panel .close { position: sticky; float: right; top: 0; min-height: 36px; width: 36px; padding: 0; font-size: 22px; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; align-items: center; }
 .acts.col { flex-direction: column; align-items: stretch; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+button.mini { min-height: 26px; padding: 1px 8px; font-size: 12px; margin-left: 6px; }
+.preview { border: 1px solid var(--line); border-left: 3px solid #ff4d3d; border-radius: 8px; padding: 6px 10px; margin: 8px 0; font-size: 14px; }
+.preview p { margin: 3px 0; }
+.proposal { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.proposal p { margin: 3px 0; }
+ul.members { margin: 6px 0; padding-left: 18px; }
+ul.members li { margin: 3px 0; }
 .zoom { position: absolute; right: 12px; bottom: 12px; display: grid; gap: 6px; z-index: 4; }
 .zoom button { width: 44px; height: 44px; font-size: 22px; padding: 0; background: rgba(13,34,49,0.9); }
 #toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); background: #1d4057; border: 1px solid var(--gold); padding: 10px 16px; border-radius: 10px; z-index: 30; max-width: 90vw; }

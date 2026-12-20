@@ -10,8 +10,12 @@ import {
   neighborDir,
   resourceVisible,
   tileToPixel,
+  leadType,
+  maxWallHp,
+  unitVisibleTo,
   visibleTiles,
   type GameState,
+  type Unit,
 } from "@epoch/engine";
 
 export const HEX = 30;
@@ -51,7 +55,7 @@ const EDGE_CORNERS: [number, number][] = [
 
 export interface MapView {
   app: Application;
-  redraw(state: GameState, viewer: number, selected: { unit?: number; tile?: number; path?: number[] }): void;
+  redraw(state: GameState, viewer: number, selected: { unit?: number; tile?: number; path?: number[]; attack?: number }): void;
   centerOn(state: GameState, tile: number): void;
   zoomBy(f: number): void;
   onTap: (tile: number) => void;
@@ -176,7 +180,9 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
   view.centerOn = (state, tile) => {
     const p = tileToPixel(state.map, tile, HEX);
     world.x = app.screen.width / 2 - p.x * scale;
-    world.y = app.screen.height / 2 - p.y * scale;
+    // On narrow screens the bottom sheet covers the lower part of the map: aim higher.
+    const frac = app.screen.width <= 720 ? 0.3 : 0.5;
+    world.y = app.screen.height * frac - p.y * scale;
   };
 
   const nameStyle = new TextStyle({ fontFamily: "Alegreya Sans, system-ui, sans-serif", fontSize: 13, fontWeight: "700", fill: 0xffffff });
@@ -315,6 +321,10 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
         marks.circle(x, y, 4).fill({ color: 0xffffff, alpha: 0.85 });
       }
     }
+    if (sel.attack !== undefined && sel.attack >= 0) {
+      const { x, y } = tileToPixel(state.map, sel.attack, HEX);
+      marks.poly(hexPoints(x, y, HEX - 2)).stroke({ width: 4, color: 0xff4d3d, alpha: 0.95 });
+    }
 
     // Cities and units (only where visible).
     units.removeChildren().forEach((c) => c.destroy({ children: true }));
@@ -341,14 +351,35 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
       tx.position.set(x, y + HEX * 0.55 + 1);
       if (isLight(owner.color)) tx.style = { ...nameStyle, fill: 0x111111 } as TextStyle;
       units.addChild(tx);
+      // Health and walls, once the city has walls or has been damaged.
+      const maxHp = state.balance.combat.city.hp;
+      const walls = maxWallHp(c);
+      if (c.hp < maxHp || walls > 0) {
+        const bar = new Graphics();
+        const bx = x - 22;
+        const by = y + HEX * 0.55 + 21;
+        bar.rect(bx, by, 44, 4).fill({ color: 0x000000, alpha: 0.6 });
+        bar.rect(bx, by, (44 * c.hp) / maxHp, 4).fill(c.hp > maxHp / 2 ? 0x66e08a : 0xff7a45);
+        if (walls > 0) {
+          bar.rect(bx, by + 5, 44, 3).fill({ color: 0x000000, alpha: 0.6 });
+          bar.rect(bx, by + 5, (44 * c.wallHp) / walls, 3).fill(0xc8d2dc);
+        }
+        units.addChild(bar);
+      }
     }
     const stackCount = new Map<number, number>();
-    for (const u of state.units) {
-      if (u.owner !== viewer && !visible.has(u.tile)) continue;
+    // Armies first (they stand in front), then civilians.
+    const ordered = [...state.units].sort((a, b) => (a.army ? 0 : 1) - (b.army ? 0 : 1));
+    for (const u of ordered) {
+      if (!unitVisibleTo(state, viewer, u, visible)) continue;
       const k = stackCount.get(u.tile) ?? 0;
       stackCount.set(u.tile, k + 1);
       const owner = state.players[u.owner];
       const { x, y } = tileToPixel(state.map, u.tile, HEX);
+      if (u.army) {
+        drawArmy(state, u, x, y, owner.color, u.id === sel.unit, units, viewer);
+        continue;
+      }
       const ux = x - 10 + k * 7;
       const uy = y - 10 + k * 4;
       const g = new Graphics();
@@ -380,7 +411,46 @@ function isLight(color: number): boolean {
 
 function unitGlyph(type: string): string {
   const role = UNITS[type]?.role;
-  return role === "settler" ? "St" : role === "builder" ? "Bd" : role === "scout" ? "Sc" : "W";
+  return role === "settler" ? "St" : role === "builder" ? "Bd" : role === "scout" ? "Sc" : role === "general" ? "Gn" : "W";
+}
+
+const armyStyle = new TextStyle({ fontFamily: "system-ui, sans-serif", fontSize: 14, fontWeight: "800", fill: 0xffffff });
+const countStyle = new TextStyle({ fontFamily: "Alegreya Sans, system-ui, sans-serif", fontSize: 10, fontWeight: "800", fill: 0xffffff });
+
+const CLASS_GLYPH: Record<string, string> = { infantry: "⚔", ranged: "➶", cavalry: "♞", siege: "✹" };
+
+/** An army token: a shield in the owner's color with its lead class, size, health and morale. */
+function drawArmy(state: GameState, u: Unit, x: number, y: number, color: number, selected: boolean, layer: Container, viewer: number): void {
+  const a = u.army!;
+  const ax = x + 6;
+  const ay = y - 8;
+  const g = new Graphics();
+  if (selected) g.roundRect(ax - 15, ay - 15, 30, 30, 8).fill({ color: 0xffffff, alpha: 0.95 });
+  g.roundRect(ax - 12 + 1.5, ay - 12 + 2, 24, 24, 6).fill({ color: 0x000000, alpha: 0.35 });
+  g.roundRect(ax - 12, ay - 12, 24, 24, 6).fill(color).stroke({ width: 2, color: u.owner === viewer ? 0xffffff : 0xff4d3d });
+  // Health (green) and morale (gold) bars under the token.
+  const hp = u.hp / state.balance.units.maxHp;
+  g.rect(ax - 12, ay + 14, 24, 3).fill({ color: 0x000000, alpha: 0.7 });
+  g.rect(ax - 12, ay + 14, 24 * hp, 3).fill(hp > 0.5 ? 0x66e08a : hp > 0.25 ? 0xffc145 : 0xff5a36);
+  g.rect(ax - 12, ay + 18, 24, 3).fill({ color: 0x000000, alpha: 0.7 });
+  g.rect(ax - 12, ay + 18, (24 * a.morale) / 100, 3).fill(0xffd166);
+  if (a.general) g.star(ax + 11, ay - 11, 5, 5, 2.2).fill(0xffd84a).stroke({ width: 1, color: 0x000000, alpha: 0.5 });
+  if (a.members.length > 1) {
+    g.circle(ax - 11, ay - 11, 6).fill(0x0d2231).stroke({ width: 1, color: 0xffffff });
+  }
+  layer.addChild(g);
+  const lead = leadType(u);
+  const tx = new Text({ text: CLASS_GLYPH[UNITS[lead]?.cls ?? "infantry"] ?? "⚔", style: armyStyle });
+  if (isLight(color)) tx.style = { ...armyStyle, fill: 0x111111 } as TextStyle;
+  tx.anchor.set(0.5);
+  tx.position.set(ax, ay);
+  layer.addChild(tx);
+  if (a.members.length > 1) {
+    const n = new Text({ text: String(a.members.length), style: countStyle });
+    n.anchor.set(0.5);
+    n.position.set(ax - 11, ay - 11);
+    layer.addChild(n);
+  }
 }
 
 function districtGlyph(id: string): string {

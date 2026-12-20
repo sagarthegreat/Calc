@@ -1,0 +1,6 @@
+{
+  "first guess": {},
+  "fewer wars (chance .02, ratio 1.6)": { "ai": { "warCheckChance": 0.02, "warPowerRatio": 1.6 } },
+  "fewer wars + strong cities": { "ai": { "warCheckChance": 0.02, "warPowerRatio": 1.6 }, "combat": { "city": { "belowBestUnit": 0, "garrisonBonus": 6, "regen": 25 } } },
+  "fewer wars + strong cities + weariness": { "ai": { "warCheckChance": 0.02, "warPowerRatio": 1.6 }, "combat": { "city": { "belowBestUnit": 0, "garrisonBonus": 6, "regen": 25 }, "weariness": { "perTurnAtWar": 1.5, "moodPerPoint": 0.35 } } }
+}

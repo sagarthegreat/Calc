@@ -31,6 +31,24 @@ export interface PlayerResult {
   partnersAvg: number;
   migrantsIn: number;
   migrantsOut: number;
+  posture: number;
+  warsDeclared: number;
+  citiesCaptured: number;
+  citiesLost: number;
+  unitsKilled: number;
+  unitsLost: number;
+}
+
+export interface WarRecord {
+  aggressor: number;
+  defender: number;
+  start: number;
+  end: number;
+  /** Cities each side lost during the war. */
+  aggressorCitiesLost: number;
+  defenderCitiesLost: number;
+  aggressorUnitsLost: number;
+  defenderUnitsLost: number;
 }
 
 export interface Checkpoint {
@@ -68,6 +86,7 @@ export interface GameResult {
   checkpoints: Checkpoint[];
   split: SplitTotals;
   flips: number;
+  wars: WarRecord[];
   crossBorderMigrants: number;
   goodsCityShare: number;
   avgGoodsPerCitizen: number;
@@ -101,6 +120,8 @@ export function runGame(spec: GameSpec): GameResult {
   };
   const checkpoints: Checkpoint[] = [];
   let flips = 0;
+  const wars: WarRecord[] = [];
+  const open = new Map<string, WarRecord>();
   let cross = 0;
   let goodsCityTurns = 0;
   let cityTurns = 0;
@@ -162,6 +183,27 @@ export function runGame(spec: GameSpec): GameResult {
       cityTurns++;
       if (c.queue.length === 0) goodsCityTurns++;
     }
+    const seen = new Set<string>();
+    for (const w of g.wars) {
+      const key = `${w.a}-${w.b}-${w.since}`;
+      seen.add(key);
+      const ag = w.aggressor === w.a ? 0 : 1;
+      open.set(key, {
+        aggressor: w.aggressor,
+        defender: ag === 0 ? w.b : w.a,
+        start: w.since,
+        end: g.turn,
+        aggressorCitiesLost: w.citiesLost[ag],
+        defenderCitiesLost: w.citiesLost[1 - ag],
+        aggressorUnitsLost: w.unitsLost[ag],
+        defenderUnitsLost: w.unitsLost[1 - ag],
+      });
+    }
+    for (const [k, r] of open) {
+      if (seen.has(k)) continue;
+      wars.push(r);
+      open.delete(k);
+    }
     for (const e of g.events) {
       if (e.turn !== g.turn - 1) continue;
       if (e.kind === "flip" && e.text.includes("joined")) flips++;
@@ -180,6 +222,7 @@ export function runGame(spec: GameSpec): GameResult {
     }
   }
 
+  for (const r of open.values()) wars.push(r);
   const totalScore = g.players.reduce((s, p) => s + p.stats.score, 0) || 1;
   const ranked = [...g.players].sort((a, b) => b.stats.score - a.stats.score);
   const players: PlayerResult[] = g.players.map((p) => ({
@@ -201,6 +244,12 @@ export function runGame(spec: GameSpec): GameResult {
     partnersAvg: cum[p.id].partners / spec.turns,
     migrantsIn: cum[p.id].migIn,
     migrantsOut: cum[p.id].migOut,
+    posture: Math.round(p.ideology.posture * 100) / 100,
+    warsDeclared: p.stats.warsDeclared,
+    citiesCaptured: p.stats.citiesCaptured,
+    citiesLost: p.stats.citiesLost,
+    unitsKilled: p.stats.unitsKilled,
+    unitsLost: p.stats.unitsLost,
   }));
   const { balance: _b, ...specOut } = spec;
   return {
@@ -209,6 +258,7 @@ export function runGame(spec: GameSpec): GameResult {
     checkpoints,
     split,
     flips,
+    wars,
     crossBorderMigrants: cross,
     goodsCityShare: cityTurns ? goodsCityTurns / cityTurns : 0,
     avgGoodsPerCitizen: samples ? gpcSum / samples : 0,

@@ -2,10 +2,22 @@
   "_doc": "Every tunable number in the game. Spec placeholders come first; values marked in docs/DECISIONS.md were chosen to fill open questions.",
   "map": {
     "sizes": {
-      "duel": [40, 26],
-      "small": [56, 36],
-      "standard": [70, 44],
-      "large": [84, 52]
+      "duel": [
+        40,
+        26
+      ],
+      "small": [
+        56,
+        36
+      ],
+      "standard": [
+        70,
+        44
+      ],
+      "large": [
+        84,
+        52
+      ]
     },
     "wrapX": false,
     "landFraction": 0.4,
@@ -20,7 +32,10 @@
     "riversPerLandTiles": 45,
     "riverMaxLength": 18,
     "luxuryTypesPerPlayer": 2,
-    "luxuryCopiesPerType": [2, 5],
+    "luxuryCopiesPerType": [
+      2,
+      5
+    ],
     "bonusResourceChance": 0.09,
     "strategicResourceChance": 0.04,
     "minStartDistance": 10,
@@ -34,10 +49,24 @@
     "growthLinear": 8,
     "growthExponent": 1.5,
     "popYieldBonusPerCitizen": 0.03,
-    "perCitizenYields": { "science": 0.5, "culture": 0.3, "gold": 0, "faith": 0, "food": 0, "production": 0 },
+    "perCitizenYields": {
+      "science": 0.5,
+      "culture": 0.3,
+      "gold": 0,
+      "faith": 0,
+      "food": 0,
+      "production": 0
+    },
     "centerMinFood": 2,
     "centerMinProduction": 1,
-    "palaceYields": { "science": 2, "culture": 1, "gold": 5, "production": 2, "food": 0, "faith": 0 },
+    "palaceYields": {
+      "science": 2,
+      "culture": 1,
+      "gold": 5,
+      "production": 2,
+      "food": 0,
+      "faith": 0
+    },
     "housingFreshWater": 5,
     "housingCoastal": 3,
     "housingNone": 2,
@@ -71,11 +100,41 @@
   "mood": {
     "base": 62,
     "bands": [
-      { "id": "jubilant", "name": "Jubilant", "min": 80, "baseMorale": 100, "cityAmenities": 2 },
-      { "id": "content", "name": "Content", "min": 60, "baseMorale": 80, "cityAmenities": 1 },
-      { "id": "uneasy", "name": "Uneasy", "min": 40, "baseMorale": 60, "cityAmenities": 0 },
-      { "id": "discontent", "name": "Discontent", "min": 20, "baseMorale": 40, "cityAmenities": -1 },
-      { "id": "unrest", "name": "Unrest", "min": -1000, "baseMorale": 20, "cityAmenities": -2 }
+      {
+        "id": "jubilant",
+        "name": "Jubilant",
+        "min": 80,
+        "baseMorale": 100,
+        "cityAmenities": 2
+      },
+      {
+        "id": "content",
+        "name": "Content",
+        "min": 60,
+        "baseMorale": 80,
+        "cityAmenities": 1
+      },
+      {
+        "id": "uneasy",
+        "name": "Uneasy",
+        "min": 40,
+        "baseMorale": 60,
+        "cityAmenities": 0
+      },
+      {
+        "id": "discontent",
+        "name": "Discontent",
+        "min": 20,
+        "baseMorale": 40,
+        "cityAmenities": -1
+      },
+      {
+        "id": "unrest",
+        "name": "Unrest",
+        "min": -1000,
+        "baseMorale": 20,
+        "cityAmenities": -2
+      }
     ],
     "debtPenalty": -10,
     "ideologyClashPenalty": 8,
@@ -132,7 +191,11 @@
     "outlookPullBonus": 0.5,
     "insularEmigrationResist": 0.5,
     "baseRange": 6,
-    "rangeByTech": { "the-wheel": 8, "railways": 14, "flight": 40 },
+    "rangeByTech": {
+      "the-wheel": 8,
+      "railways": 14,
+      "flight": 40
+    },
     "romeRangeBonus": 3,
     "crossBorderNeedsOpenBorders": true
   },
@@ -159,7 +222,12 @@
     "adjacencyMinor": 0.5
   },
   "government": {
-    "transitionTurns": [0, 2, 3, 4],
+    "transitionTurns": [
+      0,
+      2,
+      3,
+      4
+    ],
     "gameSpeedMultiplier": 1.0
   },
   "victory": {
@@ -173,7 +241,19 @@
     "goodsShareMin": 0.1,
     "goodsShareMax": 0.6,
     "goldReserve": 60,
-    "openBordersOutlookThreshold": 0.0
+    "openBordersOutlookThreshold": 0.0,
+    "warMinTurn": 40,
+    "warCheckChance": 0.02,
+    "warPowerRatio": 1.6,
+    "warPowerRatioDefensiveExtra": 0.6,
+    "warMaxDistance": 14,
+    "armiesPerCity": 0.7,
+    "armiesPerCityOffensive": 0.5,
+    "armiesPerCityAtWar": 1.2,
+    "peaceWeariness": 28,
+    "peaceMaxWarTurns": 40,
+    "retreatHp": 35,
+    "retreatMorale": 30
   },
   "score": {
     "perTech": 2,
@@ -181,5 +261,130 @@
     "perPop": 1,
     "perCity": 3,
     "gdpDivisor": 400
+  },
+  "combat": {
+    "damageBase": 30,
+    "damageExponent": 1.5,
+    "damageRandom": 0.2,
+    "armySizeBonus": [
+      0,
+      0,
+      8,
+      14,
+      18,
+      21
+    ],
+    "armyCapNoGeneral": 2,
+    "armyCapGeneral": 4,
+    "hpLossAfterUnitLost": 50,
+    "hpStrengthLoss": 0.3,
+    "moraleCurve": [
+      [
+        0,
+        0
+      ],
+      [
+        25,
+        0.6
+      ],
+      [
+        50,
+        0.85
+      ],
+      [
+        75,
+        1.0
+      ],
+      [
+        100,
+        1.1
+      ]
+    ],
+    "hillsDefense": 0.25,
+    "forestDefense": 0.2,
+    "fortifyDefense": 0.1,
+    "riverAttackPenalty": 0.25,
+    "marshAttackPenalty": 0.2,
+    "cavalryChargeBonus": 0.2,
+    "flankBonus": 0.1,
+    "cavalryFlankBonus": 0.2,
+    "maxFlankers": 4,
+    "ambushBonus": 0.25,
+    "siegeVsArmy": 0.6,
+    "nonSiegeWallDamage": 0.5,
+    "rangedRange": 2,
+    "rangedSupportPerMember": 0.05,
+    "xpPerFight": 4,
+    "xpPerKill": 6,
+    "veteranXp": [
+      10,
+      30,
+      60
+    ],
+    "veteranBonus": 0.05,
+    "promotionBonus": 0.1,
+    "heal": {
+      "own": 20,
+      "neutral": 10,
+      "enemy": 5
+    },
+    "maintenancePerMember": 1,
+    "maintenanceCostDivisor": 200,
+    "freeMembers": 2,
+    "maintenancePerGeneral": 1,
+    "upgradeGoldPerProduction": 1.0,
+    "upgradeGoldMin": 10,
+    "generalMorale": 10,
+    "generalLossMult": 0.6,
+    "citiesPerExtraGeneral": 3,
+    "minWarTurnsBeforePeace": 8,
+    "city": {
+      "hp": 200,
+      "regen": 25,
+      "wallRegen": 10,
+      "baseStrength": 15,
+      "belowBestUnit": 0,
+      "garrisonBonus": 6,
+      "capitalBonus": 3,
+      "hillsDefense": 0.15,
+      "popLossBase": 0.45,
+      "popLossPerAttraction": 0.25,
+      "popLossMin": 0.1,
+      "popLossMax": 0.75,
+      "milletMult": 0.5,
+      "conquestMoodPenalty": 3,
+      "conquestMoodTurns": 10
+    },
+    "morale": {
+      "winFight": 5,
+      "loseFight": 8,
+      "heavyDamage": 40,
+      "heavyDamageLoss": 10,
+      "ambushLoss": 20,
+      "killBonusOffensive": 5,
+      "cityHitOffensive": 3,
+      "restRecovery": 10,
+      "encircledLoss": 15,
+      "defensiveHome": 10,
+      "defensiveRoughHome": 10,
+      "offensiveThreshold": 0.3,
+      "defensiveThreshold": -0.3,
+      "max": 100,
+      "defenderLossReduction": 0.5
+    },
+    "weariness": {
+      "perTurnAtWar": 1,
+      "perUnitLost": 3,
+      "perCityLost": 12,
+      "perUnitKilled": -2,
+      "perCityCaptured": -8,
+      "peaceDecay": 4,
+      "moodPerPoint": 0.25,
+      "maxMoodPenalty": 40,
+      "aggressorDefensiveMult": 1.0,
+      "offensiveWinMult": 1.0,
+      "offensiveLossMult": 0.5,
+      "defenderLossReduction": 0.6
+    }
   }
 }

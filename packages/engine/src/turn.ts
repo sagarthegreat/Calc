@@ -1,3 +1,4 @@
+import { cityStrikes, militaryMaintenance, militaryPower, processMilitaryTurn, updateConcealment } from "./combat";
 import { automateUnits } from "./automation";
 import { BUILDINGS } from "./content/buildings";
 import { CIVIC_BY_ID, TECH_BY_ID } from "./content/research";
@@ -54,6 +55,13 @@ export function emptyStats(): PlayerStats {
     migrantsIn: 0,
     migrantsOut: 0,
     score: 0,
+    militaryPower: 0,
+    unitsKilled: 0,
+    unitsLost: 0,
+    citiesCaptured: 0,
+    citiesLost: 0,
+    warsDeclared: 0,
+    maintenance: 0,
   };
 }
 
@@ -236,7 +244,8 @@ export function processWorldTurn(state: GameState): void {
       saved += applyResearch(state, p, y.science + tradeSci, "tech");
       saved += applyResearch(state, p, y.culture, "civic");
     }
-    let maintenance = 0;
+    let maintenance = militaryMaintenance(state, p.id);
+    p.stats.maintenance = maintenance;
     for (const c of state.cities) {
       if (c.owner !== p.id) continue;
       for (const id of c.buildings) maintenance += BUILDINGS[id]?.maintenance ?? 0;
@@ -303,8 +312,13 @@ export function processWorldTurn(state: GameState): void {
     transferCity(state, c, newOwner, "loyalty");
   }
 
-  // 8. Stats and score.
+  // 8. Armies and cities at war: walled cities strike, then healing, morale, encirclement, repairs, weariness.
+  cityStrikes(state);
+  processMilitaryTurn(state);
+
+  // 9. Stats and score.
   for (const p of state.players) {
+    p.stats.militaryPower = militaryPower(state, p.id);
     const cities = state.cities.filter((c) => c.owner === p.id);
     p.stats.totalPop = cities.reduce((s, c) => s + c.pop, 0);
     p.stats.cities = cities.length;
@@ -314,12 +328,13 @@ export function processWorldTurn(state: GameState): void {
     );
   }
 
-  // 9. Next turn.
+  // 10. Next turn.
   state.turn++;
   for (const u of state.units) u.moves = maxMoves(u);
   for (const p of state.players) p.endedTurn = !p.alive;
-  for (const u of state.units) if (u.target >= 0) advanceUnit(state, u);
+  for (const u of [...state.units]) if (u.target >= 0 && state.units.includes(u)) advanceUnit(state, u);
   automateUnits(state, (pid) => state.players[pid].isHuman);
+  updateConcealment(state);
   if (state.turn > state.settings.maxTurns && !state.winner) {
     const best = [...state.players].filter((p) => p.alive).sort((a, z) => z.stats.score - a.stats.score)[0];
     if (best) state.winner = { player: best.id, kind: "score" };

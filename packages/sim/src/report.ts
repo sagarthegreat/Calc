@@ -17,6 +17,7 @@ export interface Summary {
   leaderPersistence: number;
   refusal: { pairs: number; paysOffShare: number; paysOffTechShare: number; paysOffAbsShare: number; meanAbsScoreDelta: number; othersScoreDelta: number; meanShareDelta: number; meanTechDelta: number; meanRankDelta: number; meanSciDelta: number; byCivs: Record<number, { n: number; paysOff: number }> };
   split: Record<string, number>;
+  war: Record<string, number>;
   pacing: Record<string, number>;
 }
 
@@ -132,6 +133,7 @@ export function summarize(results: GameResult[]): Summary {
       strongToWeak: weakTotal ? strongTotal / weakTotal : 0,
       weakDiffShare: weakTotal ? sp.weakDiff / weakTotal : 0,
     },
+    war: warSummary(base),
     pacing: {
       techsAt100: at(100),
       techsAt200: at(Math.min(200, turns)),
@@ -147,6 +149,34 @@ export function summarize(results: GameResult[]): Summary {
       eliminationsPerGame: mean(base.map((r) => r.players.filter((p) => !p.alive).length)),
       medianMsPerGame: median(results.map((r) => r.ms)),
     },
+  };
+}
+
+function warSummary(base: GameResult[]) {
+  const wars = base.flatMap((r) => r.wars);
+  const finished = wars.filter((w) => w.end > w.start);
+  const conquerors = base.flatMap((r) => r.players.filter((p) => p.citiesCaptured >= 2));
+  const peaceful = base.flatMap((r) => r.players.filter((p) => p.warsDeclared === 0));
+  const topCityShare = base.map((r) => {
+    const total = r.players.reduce((s, p) => s + p.cities, 0) || 1;
+    return Math.max(...r.players.map((p) => p.cities)) / total;
+  });
+  return {
+    warsPerGame: wars.length / Math.max(1, base.length),
+    gamesWithWar: base.filter((r) => r.wars.length > 0).length / Math.max(1, base.length),
+    meanWarTurns: mean(finished.map((w) => w.end - w.start)),
+    aggressorTookCityShare: wars.length ? wars.filter((w) => w.defenderCitiesLost > 0).length / wars.length : 0,
+    aggressorLostCityShare: wars.length ? wars.filter((w) => w.aggressorCitiesLost > 0).length / wars.length : 0,
+    citiesConqueredPerGame: mean(base.map((r) => r.players.reduce((s, p) => s + p.citiesCaptured, 0))),
+    unitsLostPerGame: mean(base.map((r) => r.players.reduce((s, p) => s + p.unitsLost, 0))),
+    eliminationsPerGame: mean(base.map((r) => r.players.filter((p) => !p.alive).length)),
+    topCityShareFinal: mean(topCityShare),
+    runawayShare: topCityShare.filter((x) => x >= 0.4).length / Math.max(1, base.length),
+    conquerorMeanRank: mean(conquerors.map((p) => p.rank)),
+    conquerorScoreShare: mean(conquerors.map((p) => p.scoreShare)),
+    peacefulMeanRank: mean(peaceful.map((p) => p.rank)),
+    peacefulScoreShare: mean(peaceful.map((p) => p.scoreShare)),
+    offensiveWarsShare: wars.length ? wars.filter((w) => (base.find((r) => r.wars.includes(w))!.players[w.aggressor].posture ?? 0) > 0).length / wars.length : 0,
   };
 }
 
@@ -182,6 +212,9 @@ export function renderSummary(s: Summary, label: string): string {
   const zb = sp.laggardBaseSci || 1;
   L.push(`- Science leader each turn: trade science = ${pct(sp.leaderSci / lb)} of its own science, net trade gold ${f(sp.leaderGold, 0)}, diffusion ${pct(sp.leaderDiff / lb)}.`);
   L.push(`- Science laggard each turn: trade science = ${pct(sp.laggardSci / zb)} of its own science, net trade gold ${f(sp.laggardGold, 0)}, diffusion ${pct(sp.laggardDiff / zb)}.`, "");
+  L.push("## 4. War (milestone 4)", "");
+  for (const [k, v] of Object.entries(s.war)) L.push(`- ${k}: ${f(v, 2)}`);
+  L.push("");
   L.push("## Pacing and health", "");
   for (const [k, v] of Object.entries(s.pacing)) L.push(`- ${k}: ${f(v, 2)}`);
   L.push("");

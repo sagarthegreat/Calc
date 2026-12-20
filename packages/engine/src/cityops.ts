@@ -1,4 +1,5 @@
-import { DISTRICTS } from "./content/buildings";
+import { checkElimination } from "./combat";
+import { BUILDINGS, DISTRICTS } from "./content/buildings";
 import { CIV_BY_ID } from "./content/civs";
 import { RESOURCES } from "./content/terrain";
 import { UNITS } from "./content/units";
@@ -69,6 +70,9 @@ export function foundCity(state: GameState, pid: number, tile: number): City {
     migrationPoints: 0,
     foundedTurn: state.turn,
     isOriginalCapital: isFirst,
+    hp: state.balance.combat.city.hp,
+    wallHp: 0,
+    lastHitTurn: -1,
     workedTiles: [],
     last: emptyBreakdown(),
   };
@@ -129,10 +133,11 @@ export function completeItem(state: GameState, city: City, item: BuildItem): voi
     const def = UNITS[item.id];
     if (def.role === "settler") city.pop = Math.max(1, city.pop - state.balance.city.settlerPopCost);
     createUnit(state, city.owner, item.id, city.tile);
-    addEvent(state, p.id, "unit", `${city.name} trained a ${def.name}`, city.tile);
+    addEvent(state, p.id, "unit", `${city.name} trained ${def.role === "general" ? "a General" : `a ${def.name}`}`, city.tile);
   } else if (item.kind === "building") {
     city.buildings.push(item.id);
-    addEvent(state, p.id, "building", `${city.name} built ${item.id}`, city.tile);
+    city.wallHp += BUILDINGS[item.id]?.wallHp ?? 0;
+    addEvent(state, p.id, "building", `${city.name} built ${BUILDINGS[item.id]?.name ?? item.id}`, city.tile);
   } else {
     const def = DISTRICTS[item.id];
     const site = districtSite(state, city, def);
@@ -179,9 +184,5 @@ export function transferCity(state: GameState, city: City, newOwner: number, rea
   state.units = state.units.filter((u) => !(u.tile === city.tile && u.owner !== newOwner));
   addEvent(state, newOwner, "flip", `${city.name} joined ${np.name} (${reason})`, city.tile);
   addEvent(state, old, "flip", `${city.name} was lost to ${np.name} (${reason})`, city.tile);
-  if (!state.cities.some((c) => c.owner === old) && !state.units.some((u) => u.owner === old && u.type === "settler")) {
-    oldP.alive = false;
-    state.trade = state.trade.filter((t) => t.a !== old && t.b !== old);
-    addEvent(state, old, "eliminated", `${oldP.name} has been eliminated`);
-  }
+  checkElimination(state, old);
 }

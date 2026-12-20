@@ -102,3 +102,44 @@ Every choice the spec leaves open, every Civ VI default we adopted, and every in
 | Hotseat | Several human seats in one game. The world turn runs when every human has ended their turn; a handoff screen hides the map between seats. |
 | Saves | Autosave to browser storage each turn, plus export to clipboard and import from a file or pasted text (downloads are not assumed to work in every host). |
 | Mobile | Same build works on phones: compact HUD with scrolling button rows and a bottom-sheet panel. PC and Mac are the main targets. |
+
+## Milestone 4: combat
+
+Every rule below has a unit test in `packages/engine/test/combat.test.ts`; numbers live in `data/balance.json` under `combat`.
+
+| Topic | Decision |
+| --- | --- |
+| Armies | A military unit on the map is an army of 1+ units. Without a general an army holds 2 units; with one it holds 4. New units join an army standing in their city when there is room. Armies merge and split on command; one army per tile. |
+| Generals | Built in cities (70 production). Cap: 1 + 1 per 3 cities. A general adds +10 to the army's base morale and cuts morale losses by 40%. |
+| Strength | Army strength = its best unit's strength + a size bonus (+8 for 2 units, +14 for 3, +18 for 4), then percentage modifiers, then the morale multiplier. Ranged support adds +5% per ranged unit to a melee attack. |
+| Morale curve | The spec's table, linear between points: 0 → 0%, 25 → 60%, 50 → 85%, 75 → 100%, 100 → 110%. Base morale comes from the national mood band (spec step 1). |
+| Morale changes | Win a fight +5; lose −8; heavy damage (40+ in one fight) −10 more; ambushed −20. Offensive civs (posture ≥ 0.3) get +5 per unit killed and +3 per hit on a city (doubled for Mongolia). Defensive civs (posture ≤ −0.3) fight at +10 morale inside their borders, +10 more on rough terrain, and their morale losses shrink by up to 50% in wars they did not start. Resting in own territory moves morale 10 per turn back toward base. Encircled armies lose 15 per turn and surrender at 0. Ideological war, alliances, grievances and solidarity morale arrive with milestone 5. |
+| Damage | Civ-style exponential: damage = 30 × (attacker / defender)^1.5, ±20% roll. Health is shared by the army; each time it empties, the weakest unit is lost and the rest regroup at +50 health (overflow carries, so a crushing hit can kill several). |
+| Terrain | Hills +25% defense, forest and jungle +20% defense; attacking an army that stands on a river −25%; attacking out of marsh −20%; cavalry armies charging onto open flat ground +20%. Mountains stay impassable. Rivers run through tile centers in this map model, so "across a river" means attacking a river tile from a non-river tile. |
+| Flanking | Each other army of the attacker next to the target adds +10% (+20% for an all-cavalry army). A flanker standing on a river tile does not count (rivers anchor the flank; mountains and water cannot hold armies anyway). The Pike Drill promotion cancels the cavalry extra. An army hit in melee is pinned: it can fight but not move away until its next turn ends. |
+| Zone of control | Entering a tile next to an enemy army or city ends movement. |
+| Visibility | Sight 2 (3 from hills or mountains). Forest, jungle and hills block sight beyond them; a viewer on hills sees over all but mountains. Armies in forest or jungle are hidden from enemies until an enemy unit or city is adjacent, or a scout or cavalry army sees them. An army that starts its turn hidden from its target attacks as an ambush: +25% and −20 morale to the target. |
+| Promotions | Experience: 4 per fight, +6 per kill; veteran levels at 10/30/60 xp give +5% each and one promotion each: Drilled (+10% attack), Entrenched (+10% defense), Pike Drill (infantry: ignores the cavalry flanking extra). |
+| Upgrades | Pay gold (difference in production cost, minimum 10 per unit) inside your borders to move every unit up its line. |
+| Upkeep | 1 gold per unit (+1 per 200 production of unit cost), the 2 cheapest units free; +1 per general. |
+| Cities | 200 health, +25 per turn when not attacked. Strength = the owner's best melee unit strength, +6 with a garrison, +3 for the capital, +15% on hills, scaled by the owner's base morale. Walls (Stone Walls, Bastions, Earthwork Ramparts) each add 100 wall health that absorbs damage first; non-siege attacks do half damage to walls; walls repair 10 per turn. A walled city automatically strikes the most damaged enemy army within 2 tiles each turn (no micromanagement). A melee army captures a city whose health and walls are both at 0. |
+| Conquest | Population lost = 45% − 25% × the city's attraction under the new owner, clamped to 10–75% (Ottomans halve it). The conqueror's national mood drops by 3 for 10 turns. The conqueror keeps or razes the city; original capitals cannot be razed. A civ with no cities and no settlers is eliminated. |
+| War weariness | +1 per turn per war, +3 per unit lost, +12 per city lost, −2 per unit killed, −8 per city captured; −4 per turn at peace. Each point costs 0.25 national mood (max −40). Offensive civs: wins count up to double, losses up to 1.5×. Defensive civs: time weariness up to double in wars they declared; losses up to 60% lighter when defending. |
+| War and peace | Declaring war ends trade agreements and open borders with the target. Peace can be offered after 8 turns of war, with gold and cities in either direction; on peace, armies inside the other side's borders go home. Nothing binds anyone. |
+| AI | Target army size 0.7 units per city (+0.5 × offensive posture, +1.2 at war); unit class mix 50% infantry, 25% ranged, 15% cavalry, 10% siege. Considers war from turn 40 with a 2% × (0.5 + posture) chance per turn, only against a reachable neighbor it outguns 1.6:1 (more for defensive civs). Marches on the nearest enemy city, attacks when the preview favors it, falls back to heal under 35 health or 30 morale, and offers peace once weariness, war length and losses add up. |
+
+### Invented names (milestone 4)
+
+| Concept | Our name |
+| --- | --- |
+| Infantry line | Warband, Spear Company, Shield Line, Pike Square, Musket Line, Rifle Line, Infantry Corps, Armored Infantry |
+| Ranged line | Bow Company, Crossbow Company, Field Guns, Machine Gun Team |
+| Cavalry line | Horse Riders, Lancers, Saber Cavalry, Tank Column, Modern Armor |
+| Siege line | Stone Thrower, Siege Cannon, Artillery Battery, Rocket Battery |
+| Walls | Stone Walls, Bastions, Earthwork Ramparts |
+| Promotions | Drilled, Entrenched, Pike Drill |
+| Great General | General (with generated first names) |
+
+### Balance findings (sweep in `packages/sim/sweeps/war.json`, 40 games per variant)
+
+The first guess (4% war chance, 1.4:1 power needed, cities at best unit − 5) gave about 6 wars and 12 captured cities per game, one elimination per game and a runaway conqueror (40%+ of all cities) in 20% of games. Halving the war chance, requiring 1.6:1, and making cities as strong as the owner's best unit with a stronger garrison and faster repairs brought that to 2.5 wars, about 5 captured cities, 0.55 eliminations and 5% runaways. Raising weariness (1.5 per turn, 0.35 mood per point) did not reduce conquest in this sample (2.9 wars, 7.3 captured cities per game), so weariness stays at the first guess.

@@ -3,6 +3,7 @@
  * civilian goods (quality, pooled, diminishing returns), the goods market over trade
  * agreements, trade science, migration and loyalty.
  */
+import { wearinessMood } from "./combat";
 import { BUILDINGS, DISTRICTS } from "./content/buildings";
 import { hasAbility } from "./content/civs";
 import { GOVERNMENTS } from "./content/governments";
@@ -428,6 +429,8 @@ export function nationalMood(state: GameState, p: Player): number {
   const gov = GOVERNMENTS[p.government];
   let mood = state.balance.mood.base + (gov?.mood ?? 0);
   if (p.gold < 0) mood += state.balance.mood.debtPenalty;
+  mood += wearinessMood(state, p);
+  for (const e of p.moodEffects) mood += e.amount;
   return mood;
 }
 

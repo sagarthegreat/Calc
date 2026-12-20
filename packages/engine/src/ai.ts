@@ -2,6 +2,7 @@
  * Basic AI. It only acts through applyCommand (plus unit automation), so it plays by the same rules as humans.
  * Deterministic: it uses its own RNG derived from (seed, turn, player).
  */
+import { militaryAi, militaryBuildValue } from "./ai-military";
 import { automateBuilder } from "./automation";
 import { applyCommand } from "./commands";
 import { BUILDINGS, DISTRICTS } from "./content/buildings";
@@ -44,6 +45,7 @@ export function runAiTurn(state: GameState, pid: number): void {
   setEconomyPolicy(state, p);
   seekTrade(state, p, rng);
   moveUnits(state, p, rng);
+  militaryAi(state, p, rng);
   chooseProduction(state, p);
   spendGold(state, p);
 }
@@ -259,6 +261,8 @@ export function buildValue(state: GameState, city: City, item: BuildItem): numbe
   const amenityW = city.last.amenityBalance < 1 ? 2.5 : 0.8;
   const housingW = city.pop >= city.last.housing - 1 ? 1.6 : 0.3;
   let v = 0;
+  const mv = militaryBuildValue(state, city, item);
+  if (mv !== null) return mv;
   if (item.kind === "unit") {
     const def = UNITS[item.id];
     if (def.role === "settler") v = wantsSettler(state, p, city) ? 7 * (cost / 100) : -1;

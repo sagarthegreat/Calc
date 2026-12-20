@@ -139,6 +139,8 @@ export interface BuildingDef {
   river?: boolean;
   maintenance?: number;
   capitalOnly?: boolean;
+  /** Wall health this building adds; a city with walls also strikes nearby enemy armies each turn. */
+  wallHp?: number;
   tooltip: string;
 }
 
@@ -152,6 +154,9 @@ export const BUILDINGS: Record<string, BuildingDef> = Object.fromEntries(
     B({ id: "watermill", name: "Watermill", cost: 80, tech: "the-wheel", river: true, yields: { food: 1, production: 1 }, tooltip: "+1 food, +1 production (river cities)." }),
     B({ id: "park", name: "Public Park", cost: 70, civic: "public-works", amenities: 1, maintenance: 1, tooltip: "+1 amenity: a cheap local improvement." }),
     B({ id: "town-square", name: "Town Square", cost: 120, civic: "urban-planning", amenities: 1, yields: { culture: 1 }, maintenance: 1, tooltip: "+1 amenity, +1 culture." }),
+    B({ id: "walls", name: "Stone Walls", cost: 80, tech: "masonry", wallHp: 100, tooltip: "+100 wall health. Walls take half damage from non-siege attacks, and a walled city strikes an enemy army within 2 tiles each turn." }),
+    B({ id: "bastions", name: "Bastions", cost: 180, tech: "fortification", requires: "walls", wallHp: 100, tooltip: "+100 wall health." }),
+    B({ id: "ramparts", name: "Earthwork Ramparts", cost: 300, tech: "metallurgy", requires: "bastions", wallHp: 100, tooltip: "+100 wall health." }),
     B({ id: "sewers", name: "Sewers", cost: 200, tech: "sanitation", district: "waterworks", housing: 2, tooltip: "+2 housing." }),
     // Academy
     B({ id: "library", name: "Scriptorium", cost: 90, district: "academy", yields: { science: 2 }, housing: 0, maintenance: 1, tooltip: "+2 science." }),

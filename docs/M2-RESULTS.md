@@ -1,5 +1,7 @@
 # Milestone 2: economy simulation results
 
+> These runs predate combat (milestone 4). With wars on, see `results/m4-war/summary.md` for the same tables.
+
 **Bottom line:** with the current numbers the economy is stable. Science leads shrink over the late game, trade is worth it for both sides, and refusing trade always costs science. Refusing still breaks even on overall score about 40% of the time, though, because it shields a civ's citizens from comparing their goods with better foreign goods. If "no safe isolation" is a hard pillar, the goods-comparison weight is the knob to turn (see "Decisions for you" below).
 
 Data: 500 AI-vs-AI games (250 seed pairs × 2 arms), 4–8 civs, 250 turns, `data/balance.json` as committed (rerun after milestone 3's river change to map generation; the sweep table below is from the earlier run). The full tables are in `results/m2-economy/summary.md`. Per-player and per-checkpoint CSVs are beside it, and the 8-variant sweep (30 pairs each) is in `sweep.json`. To reproduce: `pnpm sim -- --pairs 250` and `pnpm --filter @epoch/sim exec tsx src/sweep.ts --variants sweeps/m2-report.json --pairs 30`.

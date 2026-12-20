@@ -9,7 +9,7 @@ import { emptyStats, processWorldTurn } from "./turn";
 import type { GameSettings, GameState, Player } from "./types";
 import { createUnit } from "./units";
 
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2;
 
 export interface NewGameOptions extends Partial<GameSettings> {
   seed: number;
@@ -64,6 +64,9 @@ export function createGame(opts: NewGameOptions): GameState {
       originalCapitalTile: starts[i],
       stats: emptyStats(),
       explored: new Array(map.tiles.length).fill(0),
+      warWeariness: 0,
+      moodEffects: [],
+      generalsCommissioned: 0,
       ai: { refuseTrade: false, tradeWillingness: 0.85 + random(rng) * 0.15 },
     });
   }
@@ -82,6 +85,8 @@ export function createGame(opts: NewGameOptions): GameState {
     nextUnitId: 1,
     trade: [],
     proposals: [],
+    wars: [],
+    peaceProposals: [],
     events: [],
     winner: null,
   };
@@ -124,6 +129,7 @@ export function finishRound(state: GameState): void {
   }
   // Proposals to humans stay pending one turn; stale ones expire.
   state.proposals = state.proposals.filter((x) => state.turn - x.turn < 2);
+  state.peaceProposals = state.peaceProposals.filter((x) => state.turn - x.turn < 2);
   processWorldTurn(state);
 }
 

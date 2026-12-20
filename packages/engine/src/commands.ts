@@ -3,7 +3,7 @@
  * the state in place; callers that need immutability clone first (see cloneState).
  */
 import { doImprove } from "./automation";
-import { completeItem, foundCity } from "./cityops";
+import { completeItem, foundCity, transferCity } from "./cityops";
 import { GOVERNMENTS } from "./content/governments";
 import { CIVIC_BY_ID, TECH_BY_ID } from "./content/research";
 import { UNITS } from "./content/units";
@@ -16,8 +16,22 @@ import {
   knows,
   spareTradeCapacity,
 } from "./rules";
-import type { BuildItem, GameState } from "./types";
-import { advanceUnit, removeUnit } from "./units";
+import type { BuildItem, GameState, PeaceProposal } from "./types";
+import { advanceUnit, canEnter, createUnit, mergeArmies, removeUnit } from "./units";
+import {
+  armyCap,
+  atWar,
+  attack,
+  canMakePeace,
+  declareWar,
+  generalName,
+  makePeace,
+  promotionsAvailable,
+  upgradeCost,
+  upgradeTarget,
+} from "./combat";
+import { aiRespondPeace } from "./ai-military";
+import { distance, neighbors } from "./hex";
 
 export type Command =
   | { type: "moveUnit"; player: number; unit: number; to: number }
@@ -35,6 +49,14 @@ export type Command =
   | { type: "respondTrade"; player: number; from: number; accept: boolean }
   | { type: "cancelTrade"; player: number; partner: number }
   | { type: "setOpenBorders"; player: number; to: number; open: boolean }
+  | { type: "attack"; player: number; unit: number; tile: number; raze?: boolean }
+  | { type: "declareWar"; player: number; target: number }
+  | { type: "proposePeace"; player: number; to: number; gold?: number; citiesGiven?: number[]; citiesAsked?: number[] }
+  | { type: "respondPeace"; player: number; from: number; accept: boolean }
+  | { type: "mergeArmy"; player: number; unit: number; into: number }
+  | { type: "splitArmy"; player: number; unit: number; member: number }
+  | { type: "upgradeArmy"; player: number; unit: number }
+  | { type: "promote"; player: number; unit: number; promotion: string }
   | { type: "endTurn"; player: number };
 
 export interface CommandResult {
@@ -62,6 +84,7 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       const u = state.units.find((x) => x.id === cmd.unit);
       if (!u || u.owner !== p.id) return fail("no such unit");
       if (cmd.to < 0 || cmd.to >= state.map.tiles.length) return fail("bad tile");
+      if (u.army?.pinned) return fail("pinned: this army was hit in melee and cannot move away this turn");
       u.target = cmd.to;
       u.automated = false;
       advanceUnit(state, u);
@@ -184,6 +207,96 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       if (!cmd.open && has) p.openBordersTo = p.openBordersTo.filter((x) => x !== cmd.to);
       return OK;
     }
+    case "attack": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      if (!u || u.owner !== p.id) return fail("no such unit");
+      const r = attack(state, u, cmd.tile, !!cmd.raze);
+      return r.ok ? OK : fail(r.error ?? "cannot attack");
+    }
+    case "declareWar": {
+      const q = state.players[cmd.target];
+      if (!q || !q.alive || q.id === p.id) return fail("no such player");
+      if (!p.met.includes(q.id)) return fail("not met");
+      if (atWar(state, p.id, q.id)) return fail("already at war");
+      declareWar(state, p.id, q.id);
+      return OK;
+    }
+    case "proposePeace": {
+      const q = state.players[cmd.to];
+      if (!q || !atWar(state, p.id, cmd.to)) return fail("not at war");
+      if (!canMakePeace(state, p.id, cmd.to)) return fail(`peace needs ${state.balance.combat.minWarTurnsBeforePeace} turns of war`);
+      const given = cmd.citiesGiven ?? [];
+      const asked = cmd.citiesAsked ?? [];
+      if (given.some((id) => state.cities.find((c) => c.id === id)?.owner !== p.id)) return fail("you can only give your own cities");
+      if (asked.some((id) => state.cities.find((c) => c.id === id)?.owner !== cmd.to)) return fail("you can only ask for their cities");
+      state.peaceProposals = state.peaceProposals.filter((x) => !(x.from === p.id && x.to === cmd.to));
+      state.peaceProposals.push({ from: p.id, to: cmd.to, turn: state.turn, gold: Math.round(cmd.gold ?? 0), citiesGiven: given, citiesAsked: asked });
+      if (!q.isHuman) aiRespondPeace(state, q.id);
+      return OK;
+    }
+    case "respondPeace": {
+      const k = state.peaceProposals.findIndex((x) => x.from === cmd.from && x.to === p.id);
+      if (k < 0) return fail("no such proposal");
+      const pr = state.peaceProposals[k];
+      state.peaceProposals.splice(k, 1);
+      if (!cmd.accept) return OK;
+      return executePeace(state, pr) ? OK : fail("the terms can no longer be met");
+    }
+    case "mergeArmy": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      const into = state.units.find((x) => x.id === cmd.into);
+      if (!u || !into || u.owner !== p.id || into.owner !== p.id || u.id === into.id) return fail("no such army");
+      const d = distance(state.map, u.tile, into.tile);
+      if (d > 1) return fail("armies must be on the same or adjacent tiles");
+      if (d === 1 && u.moves <= 0) return fail("no moves left");
+      if (u.type === "general" && !u.army) {
+        if (!into.army || into.army.general) return fail("that army already has a general");
+        into.army.general = generalName(state, p.id);
+        removeUnit(state, u.id);
+        return OK;
+      }
+      if (!u.army || !into.army) return fail("not an army");
+      if (into.army.members.length >= armyCap(state, into) && !(u.army.general && !into.army.general)) return fail("that army is full");
+      mergeArmies(state, u, into);
+      return OK;
+    }
+    case "splitArmy": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      if (!u || u.owner !== p.id || !u.army) return fail("no such army");
+      if (u.army.members.length < 2) return fail("an army of one cannot split");
+      const type = u.army.members[cmd.member];
+      if (!type) return fail("no such member");
+      const free = neighbors(state.map, u.tile).find(
+        (v) => canEnter(state, p.id, v) && !state.units.some((x) => x.tile === v && (x.army || x.owner !== p.id)),
+      );
+      if (free === undefined) return fail("no free tile next to this army");
+      u.army.members.splice(cmd.member, 1);
+      const n = createUnit(state, p.id, type, free);
+      n.hp = u.hp;
+      n.moves = 0;
+      n.army!.morale = u.army.morale;
+      n.army!.xp = u.army.xp;
+      return OK;
+    }
+    case "upgradeArmy": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      if (!u || u.owner !== p.id || !u.army) return fail("no such army");
+      const cost = upgradeCost(state, u);
+      if (cost <= 0) return fail("nothing to upgrade");
+      if (p.gold < cost) return fail("not enough gold");
+      if (state.map.tiles[u.tile].owner !== p.id) return fail("upgrade inside your borders");
+      p.gold -= cost;
+      u.army.members = u.army.members.map((m) => upgradeTarget(p, m) ?? m);
+      u.moves = 0;
+      return OK;
+    }
+    case "promote": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      if (!u || u.owner !== p.id || !u.army) return fail("no such army");
+      if (!promotionsAvailable(state, u).includes(cmd.promotion)) return fail("promotion not available");
+      u.army.promotions.push(cmd.promotion);
+      return OK;
+    }
     case "endTurn": {
       p.endedTurn = true;
       return OK;
@@ -191,3 +304,21 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
   }
 }
 
+
+/** Carry out an accepted peace: gold, cities, then peace. Returns false if the terms no longer hold. */
+export function executePeace(state: GameState, pr: PeaceProposal): boolean {
+  const a = state.players[pr.from];
+  const b = state.players[pr.to];
+  if (!atWar(state, a.id, b.id)) return false;
+  const given = pr.citiesGiven.map((id) => state.cities.find((c) => c.id === id));
+  const asked = pr.citiesAsked.map((id) => state.cities.find((c) => c.id === id));
+  if (given.some((c) => !c || c.owner !== a.id) || asked.some((c) => !c || c.owner !== b.id)) return false;
+  const payer = pr.gold >= 0 ? a : b;
+  const amount = Math.min(Math.abs(pr.gold), Math.max(0, payer.gold));
+  payer.gold -= amount;
+  (payer === a ? b : a).gold += amount;
+  makePeace(state, a.id, b.id);
+  for (const c of given) transferCity(state, c!, b.id, "treaty");
+  for (const c of asked) transferCity(state, c!, a.id, "treaty");
+  return true;
+}
