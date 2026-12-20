@@ -91,6 +91,8 @@ export interface PlayerStats {
   citiesLost: number;
   warsDeclared: number;
   maintenance: number;
+  /** Tourism produced last turn (before per-rival multipliers). */
+  tourism: number;
 }
 
 export interface Player {
@@ -157,13 +159,25 @@ export interface Player {
   /** Luxury monopolies held last turn (grievance when another civ breaks one). */
   monopolies: string[];
   /** AI-only knobs (also used by the simulator for experiments). */
+  /** Turn each civ last turned down our trade offer (AI waits before asking again). */
+  tradeRefusals: Record<string, number>;
+  /** Space race projects finished. */
+  projects: string[];
+  /** Turn the colony ship arrives (science victory), or -1. */
+  shipArrives: number;
+  /** Culture earned over the whole game (domestic tourists). */
+  lifetimeCulture: number;
+  /** Tourism this civ has sent into each rival's lands, by rival id (visiting tourists). */
+  tourismIn: Record<string, number>;
   ai: {
     refuseTrade: boolean;
     tradeWillingness: number;
+    /** Victory the AI is steering toward ("" until chosen). */
+    focus: string;
   };
 }
 
-export type BuildKind = "unit" | "building" | "district";
+export type BuildKind = "unit" | "building" | "district" | "project";
 export interface BuildItem {
   kind: BuildKind;
   id: string;
@@ -339,6 +353,8 @@ export interface GameSettings {
   civs: (string | null)[];
   humans: number[];
   maxTurns: number;
+  /** Victory kinds that can end the game (score at maxTurns always applies). */
+  victories: string[];
 }
 
 export interface GameState {
@@ -361,7 +377,9 @@ export interface GameState {
   alliances: Alliance[];
   allianceProposals: AllianceProposal[];
   events: GameEvent[];
-  winner: { player: number; kind: string } | null;
+  winner: { player: number; kind: string; turn: number } | null;
+  /** World wonders built: wonder id -> player who built it. */
+  wonders: Record<string, number>;
 }
 
 export function emptyYields(): Yields {

@@ -13,6 +13,7 @@ import {
   canBuild,
   canFoundCityAt,
   hasTradeAgreement,
+  isPurchasable,
   knows,
   spareTradeCapacity,
 } from "./rules";
@@ -156,7 +157,7 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       const city = state.cities.find((c) => c.id === cmd.city);
       if (!city || city.owner !== p.id) return fail("no such city");
       if (!canBuild(state, city, cmd.item)) return fail("cannot build that");
-      if (cmd.item.kind === "district") return fail("districts cannot be purchased");
+      if (!isPurchasable(cmd.item)) return fail("districts, wonders and space projects cannot be purchased");
       const cost = purchaseCost(state, p.id, cmd.item, cmd.currency);
       const wallet = cmd.currency === "gold" ? p.gold : p.faith;
       if (wallet < cost) return fail("not enough " + cmd.currency);
@@ -225,6 +226,7 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       state.proposals.splice(k, 1);
       if (!cmd.accept) {
         addGrievance(state, cmd.from, p.id, state.balance.politics.grievance.tradeDeclined);
+        state.players[cmd.from].tradeRefusals[p.id] = state.turn;
         return OK;
       }
       if (hasTradeAgreement(state, p.id, cmd.from)) return OK;

@@ -142,3 +142,31 @@ textarea { margin: 8px 0; }
 .acts.wrap { flex-wrap: wrap; }
 .acts button.active { outline: 2px solid var(--accent); }
 details summary { cursor: pointer; margin: 6px 0; color: var(--muted, #9aa); }
+
+/* Victory meters (milestone 6) */
+.meter { display: inline-block; width: 64px; height: 7px; border-radius: 4px; background: rgba(255,255,255,0.12); vertical-align: middle; overflow: hidden; margin-right: 4px; }
+.meter > span { display: block; height: 100%; background: var(--gold); border-radius: 4px; }
+table.victory td small { color: var(--muted, #9fb3c0); font-size: 12px; }
+table.victory tr.me td { font-weight: 700; }
+table.lines { width: 100%; margin: 6px 0; }
+table.lines td { padding: 3px 4px; vertical-align: middle; }
+.threats { margin: 8px 0; padding-left: 18px; }
+.tag { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid var(--gold); color: var(--gold); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.winner-card h2 { font-size: clamp(32px, 7vw, 52px); }
+.winner-card .acts { display: grid; gap: 8px; margin-top: 12px; }
+.table-wrap { overflow-x: auto; }
+table.victory { width: 100%; font-size: 14px; border-collapse: collapse; }
+table.victory th, table.victory td { padding: 5px 4px; text-align: left; }
+table.victory td .meter { width: 100%; max-width: 64px; min-width: 30px; display: block; margin: 0 0 2px; }
+table.victory td small { display: block; }
+#panel details > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+table.victory .short { display: none; }
+@media (max-width: 520px) {
+  table.victory .long { display: none; }
+  table.victory .short { display: inline; }
+  table.victory { font-size: 13px; }
+}
+fieldset.victories { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+fieldset.victories legend { font-weight: 700; font-size: 14px; padding: 0 4px; }
+.start-card label.check { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 2px 0; font-weight: 500; }
+.start-card label.check input { width: auto; }

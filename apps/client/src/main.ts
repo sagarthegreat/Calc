@@ -1,6 +1,15 @@
 import "./style.css";
 import {
   BUILDINGS,
+  PROJECT_BY_ID,
+  VICTORY_INFO,
+  victoryTracks,
+  enabledVictories,
+  isPurchasable,
+  tourismMultiplier,
+  exportMultiplier,
+  cityTourism,
+  type VictoryTrack,
   CIVIC_BY_ID,
   CIVS,
   CIV_BY_ID,
@@ -115,7 +124,7 @@ const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;"
 const n1 = (x: number) => (Math.abs(x) >= 100 ? Math.round(x).toString() : (Math.round(x * 10) / 10).toString());
 const sign = (x: number) => (x >= 0 ? "+" : "") + n1(x);
 const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
-const SAVE_KEY = "epoch-4x-save-v3";
+const SAVE_KEY = "epoch-4x-save-v4";
 
 
 // ---------------- app state ----------------
@@ -173,6 +182,9 @@ function showStart(): void {
           <label>Human players (hotseat) <select id="ng-h">${[1, 2, 3, 4].map((k) => `<option>${k}</option>`).join("")}</select></label>
           <label>Seed <input id="ng-seed" type="number" inputmode="numeric" value="${Math.floor(Math.random() * 99999)}"></label>
         </div>
+        <fieldset class="victories"><legend>Victories that can end the game</legend>
+          ${(Object.keys(VICTORY_INFO) as (keyof typeof VICTORY_INFO)[]).map((k) => `<label class="check" title="${esc(VICTORY_INFO[k].tip)}"><input type="checkbox" name="ng-victory" value="${k}" checked> ${esc(VICTORY_INFO[k].name)}</label>`).join("")}
+        </fieldset>
         <button class="primary" type="submit">Start game</button>
       </form>
       <div class="start-actions">
@@ -198,6 +210,7 @@ function showStart(): void {
       mapSize: $<HTMLSelectElement>("#ng-map").value,
       civs: [civ],
       humans: Array.from({ length: h }, (_, i) => i),
+      victories: [...document.querySelectorAll<HTMLInputElement>('input[name="ng-victory"]:checked')].map((x) => x.value),
     });
     void begin(game);
   });
@@ -264,7 +277,7 @@ function endTurn(): void {
   if (g().turn !== before) {
     // Tell the player what others did to them during the round.
     const important = g().events.filter(
-      (e) => e.player === viewer && e.turn === before && ["war", "peace", "battle", "combat", "conquest", "flip", "eliminated", "alliance", "influence", "religion", "grievance", "politics"].includes(e.kind) && !/^(Your army|You )/.test(e.text),
+      (e) => e.player === viewer && e.turn === before && ["war", "peace", "battle", "combat", "conquest", "flip", "eliminated", "alliance", "influence", "religion", "grievance", "politics", "wonder", "space", "victory"].includes(e.kind) && !/^(Your army|You )/.test(e.text),
     );
     if (important.length) flash(important.slice(-2).map((e) => e.text).join(" · ") + (important.length > 2 ? ` (+${important.length - 2} more in Log)` : ""));
   }
@@ -293,11 +306,21 @@ function showHandoff(): void {
   el.hidden = false;
 }
 
+function victoryName(kind: string): string {
+  return kind === "score" ? "Score" : VICTORY_INFO[kind as keyof typeof VICTORY_INFO]?.name ?? kind;
+}
+
 function showWinner(): void {
   const w = g().winner!;
   const p = g().players[w.player];
-  openPanel("rivals");
-  flash(`${p.name} wins by ${w.kind}!`);
+  const mine = humans().some((h) => h.id === w.player);
+  const how =
+    w.kind === "score"
+      ? `It had the highest score when the turn limit passed.`
+      : `${esc(VICTORY_INFO[w.kind as keyof typeof VICTORY_INFO].tip)}`;
+  const el = $("#handoff");
+  el.innerHTML = `<div class="start-card winner-card"><p class="muted">Turn ${w.turn}</p><h2 style="color:${hex(p.color)}">${mine ? "Victory!" : `${esc(p.name)} wins`}</h2><p><b>${esc(p.name)}</b> won a <b>${esc(victoryName(w.kind))}</b> victory.</p><p class="explain">${how}</p><div class="acts"><button class="primary" data-action="winner-view">See every meter</button><button data-action="winner-close">Keep looking at the map</button><button data-action="new-game">New game</button></div></div>`;
+  el.hidden = false;
 }
 
 // ---------------- map taps ----------------
@@ -392,6 +415,7 @@ function renderHud(): void {
       <button data-action="open:economy">Economy</button>
       <button data-action="open:politics">Politics${politicsAttention(p) ? ` <span class="badge">!</span>` : ""}</button>
       <button data-action="open:rivals">Rivals${g().peaceProposals.some((x) => x.to === p.id) || g().allianceProposals.some((x) => x.to === p.id) ? ` <span class="badge">!</span>` : ""}</button>
+      <button data-action="open:victory">Victory${victoryThreats().length ? ` <span class="badge">!</span>` : ""}</button>
       <button data-action="open:log">Log</button>
       <button data-action="open:menu">Menu</button>
     </nav>
@@ -609,6 +633,7 @@ function renderPanel(): void {
   else if (k === "economy") html = economyPanel();
   else if (k === "government" || k === "politics") html = politicsPanel();
   else if (k === "rivals") html = rivalsPanel();
+  else if (k === "victory") html = victoryPanel();
   else if (k === "log") html = logPanel();
   else if (k === "menu") html = menuPanel();
   el.innerHTML = `<button class="close" data-action="close" aria-label="Close">×</button>${html}`;
@@ -617,12 +642,18 @@ function renderPanel(): void {
 
 // ---------------- city ----------------
 function itemName(item: BuildItem): string {
+  if (item.kind === "project") return PROJECT_BY_ID[item.id].name;
   return item.kind === "unit" ? UNITS[item.id].name : item.kind === "building" ? BUILDINGS[item.id].name : DISTRICTS[item.id].name;
 }
 function itemTip(item: BuildItem): string {
   if (item.kind === "unit" && UNITS[item.id].role === "military") {
     const d = UNITS[item.id];
     return `${d.cls}, strength ${d.strength}${d.ranged ? `, ranged ${d.ranged}` : ""}, ${d.moves} moves. ${d.tooltip}`;
+  }
+  if (item.kind === "project") return PROJECT_BY_ID[item.id].tooltip;
+  if (item.kind === "building" && BUILDINGS[item.id].wonder) {
+    const b = BUILDINGS[item.id];
+    return `${b.tooltip} Tourism +${(b.tourism ?? 0) + g().balance.victory.culture.tourismPerWonder}. Only one city in the world can build it: if a rival finishes first, the production carries over.`;
   }
   return item.kind === "unit" ? UNITS[item.id].tooltip : item.kind === "building" ? BUILDINGS[item.id].tooltip : DISTRICTS[item.id].tooltip;
 }
@@ -644,10 +675,10 @@ function cityPanel(id: number): string {
   const goodsNow = proj.goods || (cityProjection(game, { ...c, queue: [] }).goods);
   const row = (it: BuildItem) => {
     const turns = turnsToBuild(game, c, it);
-    const gold = it.kind === "district" ? null : purchaseCost(game, c.owner, it, "gold");
+    const gold = !isPurchasable(it) ? null : purchaseCost(game, c.owner, it, "gold");
     const active = current && current.kind === it.kind && current.id === it.id;
     return `<div class="opt ${active ? "active" : ""}">
-      <button class="opt-main" data-action="build:${c.id}:${it.kind}:${it.id}"><b>${esc(itemName(it))}</b><span class="muted">${esc(itemTip(it))}</span></button>
+      <button class="opt-main" data-action="build:${c.id}:${it.kind}:${it.id}"><b>${esc(itemName(it))}</b>${it.kind === "building" && BUILDINGS[it.id].wonder ? ' <span class="tag">wonder</span>' : it.kind === "project" ? ' <span class="tag">space</span>' : ""}<span class="muted">${esc(itemTip(it))}</span></button>
       <span class="opt-meta">${turns}t</span>
       ${gold !== null ? `<button class="buy" data-action="buy:${c.id}:${it.kind}:${it.id}" ${me().gold >= gold ? "" : "disabled"} title="Buy now with gold">${gold}g</button>` : ""}
     </div>`;
@@ -667,6 +698,7 @@ function cityPanel(id: number): string {
       <span>Housing</span><b>${c.pop}/${housing}${c.pop >= housing ? " (full: growth stops)" : ""}</b>
       <span>Amenities</span><b class="${am.amenityBalance < 0 ? "bad" : "good"}">${last ? `${n1(am.amenitySupply)} supply − ${n1(am.amenityDemand)} demand = ${sign(am.amenityBalance)}` : "counted at the end of the turn"}</b>
       <span>Attraction</span><b>${last ? n1(am.attraction) : "–"}</b>
+      ${cityTourism(game, c) > 0 ? `<span>Tourism</span><b>${n1(cityTourism(game, c))} per turn</b>` : ""}
       <span>Defense</span><b>${c.hp}/${game.balance.combat.city.hp} health${maxWallHp(c) ? ` · walls ${c.wallHp}/${maxWallHp(c)}` : " · no walls"}</b>
     </div>
     <p class="explain">Demand per citizen grows faster than population. A deficit stops growth and slowly empties the city down to 1; higher attraction than nearby cities pulls migrants in.</p>
@@ -1036,6 +1068,86 @@ function spreadText(pv: ReturnType<typeof previewSpread>): string {
 }
 
 // ---------------- rivals & log ----------------
+// ---------------- victory ----------------
+/** Rivals (met or not) whose closest victory is past the warning line. */
+function victoryThreats(): { pid: number; track: VictoryTrack }[] {
+  const game = g();
+  const out: { pid: number; track: VictoryTrack }[] = [];
+  if (game.winner) return out;
+  const line = game.balance.ai.victory.threatLevel;
+  for (const q of game.players) {
+    if (!q.alive || q.id === ui.viewer) continue;
+    for (const t of victoryTracks(game, q.id)) if (t.progress >= line) out.push({ pid: q.id, track: t });
+  }
+  return out;
+}
+
+function meter(progress: number, color?: string): string {
+  const w = Math.round(Math.min(1, Math.max(0, progress)) * 100);
+  return `<span class="meter" title="${w}%"><span style="width:${w}%;${color ? `background:${color}` : ""}"></span></span>`;
+}
+
+function victoryPanel(): string {
+  const game = g();
+  const p = me();
+  const kinds = enabledVictories(game);
+  const civs = game.players.filter((q) => q.alive);
+  const name = (q: Player) => (q.id === ui.viewer || p.met.includes(q.id) ? q.name : "Unmet civ");
+  const tracks = new Map(civs.map((q) => [q.id, victoryTracks(game, q.id)]));
+  const head = `<tr><th>Civ</th>${kinds.map((k) => `<th title="${esc(VICTORY_INFO[k].tip)}"><span class="long">${esc(VICTORY_INFO[k].name)}</span><span class="short">${esc(VICTORY_INFO[k].name.slice(0, 3))}</span></th>`).join("")}</tr>`;
+  const rows = civs
+    .map((q) => {
+      const ts = tracks.get(q.id)!;
+      return `<tr style="--c:${hex(q.color)}" class="${q.id === ui.viewer ? "me" : ""}"><td><span class="chip"></span>${esc(name(q))}</td>${ts
+        .map((t) => `<td title="${esc(t.summary)}">${meter(t.progress, hex(q.color))}<small>${Math.round(t.progress * 100)}%</small></td>`)
+        .join("")}</tr>`;
+    })
+    .join("");
+  const threats = victoryThreats()
+    .map((x) => `<li class="warn">${esc(name(game.players[x.pid]))} is close to a ${esc(VICTORY_INFO[x.track.kind].name)} victory (${Math.round(x.track.progress * 100)}%): ${esc(x.track.summary)}.</li>`)
+    .join("");
+  const counter: Record<string, string> = {
+    science: "Counter: war on their Launch Complex cities, or out-research them.",
+    culture: "Counter: build culture (domestic tourists come from lifetime culture), close your borders and end trade with them.",
+    religious: "Counter: buy preachers to win your cities back, expel theirs, or found your own religion.",
+    domination: "Counter: defend your capital, ally against them, and help civs that still hold their capitals.",
+    economic: "Counter: embargo them (end trade), make more goods at home, or leave their government family.",
+  };
+  const mine = tracks.get(ui.viewer) ?? [];
+  const details = mine
+    .map((t) => {
+      const lines = t.lines
+        .map((l) => {
+          const who = l.pid >= 0 ? game.players[l.pid] : null;
+          const label = who && l.pid !== ui.viewer && !p.met.includes(l.pid) && t.kind !== "domination" ? "Unmet civ" : l.label;
+          let extra = "";
+          if (who && l.pid !== ui.viewer && (t.kind === "culture" || t.kind === "economic")) {
+            const m = t.kind === "culture" ? tourismMultiplier(game, ui.viewer, l.pid) : exportMultiplier(game, ui.viewer, l.pid);
+            extra = m.parts.length ? ` <span class="muted">(${esc(m.parts.join(", "))})</span>` : "";
+          }
+          const nums = t.kind === "domination" || (t.kind === "science" && l.target === 1) ? "" : `${Math.round(l.value)} / ${Math.round(l.target)} `;
+          return `<tr><td>${esc(label)}${extra}</td><td>${nums}${meter(l.target > 0 ? l.value / l.target : l.ok ? 1 : 0)}</td><td class="${l.ok ? "good" : "muted"}">${l.ok ? "✓" : ""}</td></tr>`;
+        })
+        .join("");
+      const unit =
+        t.kind === "culture"
+          ? `<p class="explain">Your visiting tourists in each rival against its domestic tourists. You make ${n1(p.stats.tourism)} tourism per turn (wonders, arts buildings${p.tech.known[game.balance.victory.culture.lateTech] ? ", and part of your culture" : ""}).</p>`
+          : t.kind === "economic"
+            ? `<p class="explain">Your export total into each rival against its domestic total (or the floor of ${game.balance.victory.economic.minExportPerTurn} × turn, whichever is higher).</p>`
+            : t.kind === "religious"
+              ? `<p class="explain">Cities following your religion in each civ against the number needed (more than half).</p>`
+              : "";
+      return `<details ${t.progress > 0 ? "open" : ""}><summary><b>${esc(VICTORY_INFO[t.kind].name)}</b> ${meter(t.progress)} <span class="muted">${esc(t.summary)}</span></summary><p class="explain">${esc(VICTORY_INFO[t.kind].tip)}</p>${unit}${lines ? `<table class="lines">${lines}</table>` : ""}<p class="muted">${esc(counter[t.kind])}</p></details>`;
+    })
+    .join("");
+  const winner = game.winner ? `<p class="good">${esc(game.players[game.winner.player].name)} won a ${esc(victoryName(game.winner.kind))} victory on turn ${game.winner.turn}.</p>` : "";
+  return `<h2>Victory</h2>${winner}
+    <p class="explain">The first civ to meet any of these wins. If nobody has by turn ${game.settings.maxTurns}, the highest score wins.</p>
+    ${threats ? `<ul class="threats">${threats}</ul>` : ""}
+    <div class="table-wrap"><table class="victory">${head}${rows}</table></div>
+    <h3>Your paths to victory</h3>${details}`;
+}
+
 function rivalsPanel(): string {
   const game = g();
   const p = me();
@@ -1047,7 +1159,9 @@ function rivalsPanel(): string {
       return `<tr style="--c:${hex(q.color)}"><td><span class="chip"></span>${metOrMe ? esc(q.name) : "Unmet civ"}${q.alive ? "" : " (gone)"}${isAllied(game, p.id, q.id) ? ' <span class="good">ally</span>' : ""}</td><td>${q.stats.score}</td><td>${techCount(q)}</td><td>${q.stats.totalPop}</td><td>${q.stats.cities}</td><td>${metOrMe ? q.stats.militaryPower : "?"}</td><td>${metOrMe ? esc(GOVERNMENTS[q.government].name) : "?"}</td><td>${metOrMe ? esc(stance(q.ideology)) : "?"}</td><td>${metOrMe && rel ? esc(RELIGION_BY_ID[rel].name) : "–"}</td></tr>`;
     })
     .join("");
-  const winner = game.winner ? `<p class="good">${esc(game.players[game.winner.player].name)} won (${esc(game.winner.kind)}).</p>` : `<p class="muted">The game ends at turn ${game.settings.maxTurns}; the highest score wins until the other victories arrive.</p>`;
+  const winner = game.winner
+    ? `<p class="good">${esc(game.players[game.winner.player].name)} won a ${esc(victoryName(game.winner.kind))} victory on turn ${game.winner.turn}.</p>`
+    : `<p class="muted">Any victory ends the game (see Victory). At turn ${game.settings.maxTurns} the highest score wins.</p>`;
   const incoming = game.peaceProposals
     .filter((x) => x.to === p.id)
     .map((pr) => {
@@ -1148,6 +1262,14 @@ document.addEventListener("click", (e) => {
       return;
     case "close":
       ui.panel = null;
+      render();
+      return;
+    case "winner-view":
+      $("#handoff").hidden = true;
+      openPanel("victory");
+      return;
+    case "winner-close":
+      $("#handoff").hidden = true;
       render();
       return;
     case "handoff-go":

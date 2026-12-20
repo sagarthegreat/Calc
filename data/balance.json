@@ -231,7 +231,49 @@
     "gameSpeedMultiplier": 1.0
   },
   "victory": {
-    "maxTurns": 300
+    "_doc": "Milestone 6. Five victories plus score at maxTurns. Thresholds are placeholders tuned by the sim (docs/M6-RESULTS.md).",
+    "maxTurns": 360,
+    "kinds": ["science", "culture", "religious", "domination", "economic"],
+    "science": {
+      "projectCosts": {
+        "orbital-satellite": 600,
+        "moon-landing": 800,
+        "colony-habitat": 900,
+        "colony-reactor": 900,
+        "colony-drive": 900,
+        "colony-launch": 700
+      },
+      "travelTurns": 10
+    },
+    "culture": {
+      "_doc": "Visiting tourists from you in a rival = tourism you sent there / tourismPerVisitor. Its domestic tourists = its lifetime culture / culturePerDomestic.",
+      "tourismPerWonder": 4,
+      "lateTech": "flight",
+      "lateCultureShare": 0.5,
+      "tourismPerVisitor": 110,
+      "culturePerDomestic": 100,
+      "openBordersBonus": 0.25,
+      "tradeBonus": 0.25,
+      "sameReligionBonus": 0.25
+    },
+    "religious": {
+      "_doc": "Your religion must be the majority religion in more than half the cities of every living civ, yours included.",
+      "cityShare": 0.5
+    },
+    "domination": {
+      "_doc": "Hold more than this share of your rivals' original capitals, and your own.",
+      "capitalShare": 0.5,
+      "needOwnCapital": true
+    },
+    "economic": {
+      "_doc": "For every living rival, your export total into its market must beat its domestic total × threshold and also minExport + minExportPerTurn × turn (so tiny early markets cannot hand out a win).",
+      "threshold": 0.75,
+      "minExport": 0,
+      "minExportPerTurn": 8,
+      "allianceBonus": 0.5,
+      "openBordersBonus": 0.25,
+      "sameFamilyBonus": 0.25
+    }
   },
   "ai": {
     "targetCitiesBase": 5,
@@ -257,7 +299,39 @@
     "warPressureMax": 0.6,
     "warGrievanceWeight": 0.5,
     "warRestlessWeight": 0.5,
-    "solidarityJoinChance": 0.06
+    "solidarityJoinChance": 0.06,
+    "tradeRetryTurns": 10,
+    "victory": {
+      "_doc": "Milestone 6 AI: victory focus scores, space and wonder build values (per 100 production), threat response.",
+      "refocusTurns": 10,
+      "scienceBase": 0.5,
+      "techLeadBonus": 0.3,
+      "cultureBase": 0.2,
+      "perWonder": 0.1,
+      "religiousBase": 0.45,
+      "economicBase": 0.45,
+      "dominationBase": 0.6,
+      "spaceTechPriority": 1.15,
+      "spaceTechPriorityFocus": 1.8,
+      "launchSitesFocus": 3,
+      "preachersFocusBonus": 3,
+      "crusadeRange": 40,
+      "holdoutBonus": 4,
+      "launchSiteValue": 6,
+      "projectValue": 6,
+      "wonderMaxTurns": 22,
+      "wonderBase": 1.5,
+      "tourismWeight": 0.4,
+      "tourismWeightFocus": 1.0,
+      "economicExportBonus": 0.3,
+      "economicGoodsMult": 1.6,
+      "dominationWarMult": 1.4,
+      "threatLevel": 0.7,
+      "threatWarWeight": 3,
+      "embargoAt": 0.9,
+      "embargoThreat": 0.85,
+      "embargoChance": 0.2
+    }
   },
   "score": {
     "perTech": 2,
@@ -479,7 +553,7 @@
     "maxShiftPerTurn": 0.1,
     "insularResist": 0.5,
     "extrovertVulnerability": 0.3,
-    "preacherSpread": 0.35,
+    "preacherSpread": 0.6,
     "preacherBaseCost": 60,
     "preacherCostPerEra": 25,
     "preacherMoves": 3,

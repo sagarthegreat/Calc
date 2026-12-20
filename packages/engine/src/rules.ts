@@ -7,6 +7,7 @@ import { BUILDINGS, DISTRICTS, type DistrictDef } from "./content/buildings";
 import { CIV_BY_ID, hasAbility } from "./content/civs";
 import { GOVERNMENTS } from "./content/governments";
 import { POLICY_BY_ID } from "./content/politics";
+import { PROJECT_BY_ID, PROJECTS } from "./content/projects";
 import { CIVIC_BY_ID, CIVICS, TECH_BY_ID, TECHS, TRADE_CAPACITY_CIVICS, TRADE_CAPACITY_TECHS, type ResearchDef } from "./content/research";
 import { FEATURES, HILLS_YIELD, IMPROVEMENTS, RESOURCES, TERRAIN } from "./content/terrain";
 import { UNITS } from "./content/units";
@@ -221,6 +222,7 @@ export function districtCost(state: GameState, p: Player): number {
 export function buildCost(state: GameState, p: Player, item: { kind: string; id: string }): number {
   if (item.kind === "unit") return UNITS[item.id].cost;
   if (item.kind === "building") return BUILDINGS[item.id].cost;
+  if (item.kind === "project") return (state.balance.victory.science.projectCosts as Record<string, number>)[item.id] ?? 1000;
   return districtCost(state, p);
 }
 
@@ -292,12 +294,21 @@ export function canBuild(state: GameState, city: City, item: { kind: string; id:
   if (item.kind === "district") {
     const d = DISTRICTS[item.id];
     if (!d || !knows(p, d) || city.districts[item.id] !== undefined) return false;
-    if (Object.keys(city.districts).length >= districtCap(state, city) && !d.housing) return false;
+    const counted = Object.keys(city.districts).filter((k) => !DISTRICTS[k]?.noCap).length;
+    if (counted >= districtCap(state, city) && !d.housing && !d.noCap) return false;
     if (d.water && !isCoastal(state, city.tile)) return false;
     return districtSite(state, city, d) >= 0;
   }
+  if (item.kind === "project") {
+    const def = PROJECT_BY_ID[item.id];
+    if (!def || !state.settings.victories.includes("science")) return false;
+    if (city.districts["launch-site"] === undefined || !knows(p, def) || p.projects.includes(def.id)) return false;
+    if (!def.requires.every((r) => p.projects.includes(r))) return false;
+    return !queuedElsewhere(state, city, item);
+  }
   const b = BUILDINGS[item.id];
   if (!b || b.capitalOnly || city.buildings.includes(item.id) || !knows(p, b)) return false;
+  if (b.wonder && (state.wonders[b.id] !== undefined || queuedElsewhere(state, city, item))) return false;
   if (b.district && city.districts[b.district] === undefined) return false;
   if (b.requires && !city.buildings.includes(b.requires)) return false;
   if (b.river && !state.map.tiles[city.tile].river) return false;
@@ -305,11 +316,23 @@ export function canBuild(state: GameState, city: City, item: { kind: string; id:
   return true;
 }
 
-export function buildOptions(state: GameState, city: City): { kind: "unit" | "building" | "district"; id: string }[] {
-  const out: { kind: "unit" | "building" | "district"; id: string }[] = [];
+/** True if another city of the same owner already has this item in its queue (wonders and projects: one at a time). */
+export function queuedElsewhere(state: GameState, city: City, item: { kind: string; id: string }): boolean {
+  return state.cities.some((c) => c.owner === city.owner && c.id !== city.id && c.queue.some((q) => q.kind === item.kind && q.id === item.id));
+}
+
+/** World wonders and space projects cannot be bought. */
+export function isPurchasable(item: { kind: string; id: string }): boolean {
+  if (item.kind === "district" || item.kind === "project") return false;
+  return !(item.kind === "building" && BUILDINGS[item.id]?.wonder);
+}
+
+export function buildOptions(state: GameState, city: City): { kind: "unit" | "building" | "district" | "project"; id: string }[] {
+  const out: { kind: "unit" | "building" | "district" | "project"; id: string }[] = [];
   for (const id of Object.keys(UNITS)) if (canBuild(state, city, { kind: "unit", id })) out.push({ kind: "unit", id });
   for (const id of Object.keys(DISTRICTS)) if (canBuild(state, city, { kind: "district", id })) out.push({ kind: "district", id });
   for (const id of Object.keys(BUILDINGS)) if (canBuild(state, city, { kind: "building", id })) out.push({ kind: "building", id });
+  for (const pr of PROJECTS) if (canBuild(state, city, { kind: "project", id: pr.id })) out.push({ kind: "project", id: pr.id });
   return out;
 }
 
@@ -330,6 +353,7 @@ export function tradeCapacity(state: GameState, pid: number): number {
   for (const t of TRADE_CAPACITY_TECHS) if (p.tech.known[t]) cap++;
   for (const t of TRADE_CAPACITY_CIVICS) if (p.civics.known[t]) cap++;
   for (const c of cities) for (const d of Object.keys(c.districts)) cap += DISTRICTS[d]?.tradeCapacity ?? 0;
+  for (const c of cities) for (const b of c.buildings) cap += BUILDINGS[b]?.tradeCapacity ?? 0;
   if (hasAbility(p.civId, "seaLanes")) {
     const cap0 = cities.find((c) => c.id === p.capitalCityId);
     if (cap0 && isCoastal(state, cap0.tile)) cap++;

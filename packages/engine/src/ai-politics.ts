@@ -2,6 +2,7 @@
  * Politics AI: philosophy and tenets, religion, policy cards, messengers and preachers, expulsions,
  * alliances and answering solidarity calls. Acts only through applyCommand.
  */
+import { victoryTrack } from "./victory";
 import { applyCommand } from "./commands";
 import { militaryPower } from "./combat";
 import { CIV_BY_ID } from "./content/civs";
@@ -137,10 +138,14 @@ function bestInfluenceTarget(state: GameState, p: Player, u: Unit): City | null 
   const role = UNITS[u.type].role;
   let best: City | null = null;
   let bestV = 0;
+  // A civ chasing a religious win sends preachers farther, to the civs still holding out.
+  const crusade = role === "religious" && p.ai.focus === "religious" && state.settings.victories.includes("religious");
+  const holdouts = crusade ? new Set(victoryTrack(state, p.id, "religious").lines.filter((l) => !l.ok).map((l) => l.pid)) : new Set<number>();
+  const vb = state.balance.ai.victory;
   for (const c of state.cities) {
     if (influenceTargetError(state, u, c)) continue;
     const d = distance(state.map, u.tile, c.tile);
-    if (d > 20) continue;
+    if (d > (crusade ? vb.crusadeRange : 20)) continue;
     const own = c.owner === p.id;
     let v = 0;
     if (role === "messenger") {
@@ -156,7 +161,8 @@ function bestInfluenceTarget(state: GameState, p: Player, u: Unit): City | null 
       if (majorityReligion(state, c) === u.religion) continue;
       const share = c.faiths[u.religion!] ?? 0;
       v = (own ? 5 : 2 + 2 * Math.max(0, p.ideology.outlook)) + share * 4 - c.pop * 0.1;
-      if (!own && p.ideology.outlook < -0.4) continue;
+      if (!own && p.ideology.outlook < -0.4 && !crusade) continue;
+      if (holdouts.has(c.owner)) v += vb.holdoutBonus;
     }
     v /= 1 + d / 8;
     if (v > bestV) {
@@ -194,7 +200,7 @@ function manageInfluenceUnits(state: GameState, p: Player): void {
   // Preachers.
   if (p.religion) {
     const preachers = mine.filter((u) => u.type === "preacher").length;
-    const maxP = 1 + Math.floor(cities.length / 4);
+    const maxP = 1 + Math.floor(cities.length / 4) + (p.ai.focus === "religious" ? state.balance.ai.victory.preachersFocusBonus : 0);
     const followers = cities.filter((c) => majorityReligion(state, c) === p.religion);
     if (preachers < maxP && followers.length && p.faith >= preacherCost(state, p) + 10) {
       applyCommand(state, { type: "buyInfluenceUnit", player: p.id, city: followers[0].id, unit: "preacher" });
@@ -207,6 +213,12 @@ function manageInfluenceUnits(state: GameState, p: Player): void {
   }
 }
 
+/** A rival's religion is close enough to a religious victory that preachers get turned away. */
+function religionThreat(state: GameState, owner: number): boolean {
+  if (!state.settings.victories.includes("religious")) return false;
+  return victoryTrack(state, owner, "religious").progress >= state.balance.ai.victory.threatLevel;
+}
+
 function expelForeigners(state: GameState, p: Player): void {
   for (const u of [...state.units]) {
     if (u.owner === p.id || !isInfluenceUnit(u.type)) continue;
@@ -215,7 +227,7 @@ function expelForeigners(state: GameState, p: Player): void {
     const messenger = u.type === "messenger";
     const expel = messenger
       ? p.ideology.outlook < 0 || govFamily(state.players[u.owner]) !== govFamily(p)
-      : u.religion !== p.religion && (!!p.religion || p.ideology.outlook < -0.3);
+      : u.religion !== p.religion && (p.ideology.outlook < -0.3 || (!!p.religion && (p.ai.focus === "religious" || religionThreat(state, u.owner))));
     if (expel) applyCommand(state, { type: "expel", player: p.id, unit: u.id });
   }
 }

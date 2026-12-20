@@ -24,9 +24,10 @@ const baseSeed = Number(arg("seed", "2026"));
 const out = resolve(process.env.INIT_CWD ?? process.cwd(), arg("out", "results/latest"));
 const label = arg("label", "default balance");
 const balancePath = arg("balance", "");
+const victories = arg("victories", "on") !== "off";
 const balance = balancePath ? JSON.parse(readFileSync(balancePath, "utf8")) : undefined;
 
-const specs = makeSpecs(pairs, turns, minCivs, maxCivs, baseSeed).map((s) => ({ ...s, balance }));
+const specs = makeSpecs(pairs, turns, minCivs, maxCivs, baseSeed).map((s) => ({ ...s, balance, victories }));
 console.log(`Running ${specs.length} games (${pairs} pairs, ${minCivs}-${maxCivs} civs, ${turns} turns) on ${workers} workers`);
 const t0 = Date.now();
 const results = await runPool(specs, workers);
@@ -38,7 +39,14 @@ writeFileSync(join(out, "summary.md"), renderSummary(summary, label));
 writeFileSync(join(out, "summary.json"), JSON.stringify(summary, null, 2));
 writeFileSync(
   join(out, "players.csv"),
-  toCsv(results.flatMap((r) => r.players.map((p) => ({ pair: r.spec.pair, seed: r.spec.seed, arm: r.spec.arm, civs: r.spec.numCivs, refuser: p.id === r.spec.refuser ? 1 : 0, ...p })))),
+  toCsv(
+    results.flatMap((r) =>
+      r.players.map(({ progress, ...p }) => ({
+        pair: r.spec.pair, seed: r.spec.seed, arm: r.spec.arm, civs: r.spec.numCivs, refuser: p.id === r.spec.refuser ? 1 : 0, ...p,
+        ...Object.fromEntries(Object.entries(progress).map(([k, v]) => [`progress_${k}`, v])),
+      })),
+    ),
+  ),
 );
 writeFileSync(
   join(out, "timeseries.csv"),
@@ -50,5 +58,5 @@ writeFileSync(
     ),
   ),
 );
-writeFileSync(join(out, "games.csv"), toCsv(results.map((r) => ({ pair: r.spec.pair, seed: r.spec.seed, arm: r.spec.arm, civs: r.spec.numCivs, refuser: r.spec.refuser, flips: r.flips, crossBorderMigrants: r.crossBorderMigrants, goodsCityShare: r.goodsCityShare, avgGoodsPerCitizen: r.avgGoodsPerCitizen, avgAmenity: r.avgAmenity, ms: r.ms, ...r.split }))));
+writeFileSync(join(out, "games.csv"), toCsv(results.map((r) => ({ pair: r.spec.pair, seed: r.spec.seed, arm: r.spec.arm, civs: r.spec.numCivs, refuser: r.spec.refuser, victory: r.victory?.kind ?? "", winner: r.victory?.player ?? -1, victoryTurn: r.victory?.turn ?? 0, turnsPlayed: r.turnsPlayed, flips: r.flips, crossBorderMigrants: r.crossBorderMigrants, goodsCityShare: r.goodsCityShare, avgGoodsPerCitizen: r.avgGoodsPerCitizen, avgAmenity: r.avgAmenity, ms: r.ms, ...r.split }))));
 console.log(renderSummary(summary, label));

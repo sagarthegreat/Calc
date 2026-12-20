@@ -19,6 +19,7 @@ export interface Summary {
   split: Record<string, number>;
   war: Record<string, number>;
   politics: Record<string, number>;
+  victory: Record<string, number>;
   pacing: Record<string, number>;
 }
 
@@ -136,6 +137,7 @@ export function summarize(results: GameResult[]): Summary {
     },
     war: warSummary(base),
     politics: politicsSummary(base),
+    victory: victorySummary(results),
     pacing: {
       techsAt100: at(100),
       techsAt200: at(Math.min(200, turns)),
@@ -152,6 +154,48 @@ export function summarize(results: GameResult[]): Summary {
       medianMsPerGame: median(results.map((r) => r.ms)),
     },
   };
+}
+
+const KINDS = ["science", "culture", "religious", "domination", "economic", "score"];
+
+/** Milestone 6: how games end. Baseline arm for shares; both arms for the refuser comparison. */
+function victorySummary(results: GameResult[]) {
+  const base = results.filter((r) => r.spec.arm === "baseline");
+  const ended = base.filter((r) => r.victory);
+  const out: Record<string, number> = {
+    decidedBeforeLimitShare: ended.filter((r) => r.victory!.kind !== "score").length / Math.max(1, base.length),
+    meanTurnsPlayed: mean(base.map((r) => r.turnsPlayed)),
+  };
+  for (const k of KINDS) {
+    const ks = ended.filter((r) => r.victory!.kind === k);
+    out[`share_${k}`] = ks.length / Math.max(1, base.length);
+    if (k !== "score") out[`meanTurn_${k}`] = ks.length ? mean(ks.map((r) => r.victory!.turn)) : 0;
+  }
+  // How close did the best non-winner get, by kind (end of game)?
+  for (const k of KINDS.filter((x) => x !== "score")) {
+    out[`runnerUpProgress_${k}`] = mean(base.map((r) => Math.max(0, ...r.players.filter((p) => p.id !== r.victory?.player && p.alive).map((p) => p.progress[k] ?? 0))));
+  }
+  // Did winners win the way they were aiming?
+  const decided = ended.filter((r) => r.victory!.kind !== "score");
+  out.winnerFocusMatchShare = decided.length ? decided.filter((r) => r.players[r.victory!.player].focus === r.victory!.kind).length / decided.length : 0;
+  out.winnerTopScoreShare = decided.length ? decided.filter((r) => r.players[r.victory!.player].rank === 1).length / decided.length : 0;
+  const players = base.flatMap((r) => r.players.filter((p) => p.alive));
+  for (const k of KINDS.filter((x) => x !== "score")) out[`focus_${k}_share`] = players.filter((p) => p.focus === k).length / Math.max(1, players.length);
+  // Refusing trade: does the refuser win more or less often than the same civ in the baseline game?
+  const pairs = new Map<number, { b?: GameResult; r?: GameResult }>();
+  for (const r of results) pairs.set(r.spec.pair, { ...pairs.get(r.spec.pair), [r.spec.arm === "baseline" ? "b" : "r"]: r });
+  let refWins = 0;
+  let baseWins = 0;
+  let n = 0;
+  for (const { b, r } of pairs.values()) {
+    if (!b || !r) continue;
+    n++;
+    if (r.victory?.player === r.spec.refuser) refWins++;
+    if (b.victory?.player === r.spec.refuser) baseWins++;
+  }
+  out.refuserWinShare = n ? refWins / n : 0;
+  out.sameCivBaselineWinShare = n ? baseWins / n : 0;
+  return out;
 }
 
 function politicsSummary(base: GameResult[]) {
@@ -252,6 +296,9 @@ export function renderSummary(s: Summary, label: string): string {
   L.push("");
   L.push("## 5. Politics and religion (milestone 5)", "");
   for (const [k, v] of Object.entries(s.politics)) L.push(`- ${k}: ${f(v, 2)}`);
+  L.push("");
+  L.push("## 6. Victories (milestone 6)", "");
+  for (const [k, v] of Object.entries(s.victory)) L.push(`- ${k}: ${f(v, 2)}`);
   L.push("");
   L.push("## Pacing and health", "");
   for (const [k, v] of Object.entries(s.pacing)) L.push(`- ${k}: ${f(v, 2)}`);

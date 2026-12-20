@@ -9,6 +9,7 @@ import {
   stance,
   stepTurn,
   techCount,
+  victoryTracks,
   type DeepPartial,
   type Balance,
   type GameState,
@@ -23,6 +24,8 @@ export interface GameSpec {
   refuser: number;
   arm: "baseline" | "refuser";
   pair: number;
+  /** false: no victory can end the game (only the score at the turn limit). */
+  victories?: boolean;
   balance?: DeepPartial<Balance>;
 }
 
@@ -55,6 +58,10 @@ export interface PlayerResult {
   family: string;
   foundedReligion: boolean;
   avgMood: number;
+  /** AI victory focus at the end. */
+  focus: string;
+  /** Victory meter progress at the end, by kind (0..1). */
+  progress: Record<string, number>;
 }
 
 /** Milestone 5 metrics for one game. */
@@ -131,6 +138,9 @@ export interface GameResult {
   avgGoodsPerCitizen: number;
   avgAmenity: number;
   politics: PoliticsResult;
+  /** How the game ended: a victory kind or "score", the winner, and the turn. */
+  victory: { kind: string; player: number; turn: number } | null;
+  turnsPlayed: number;
   ms: number;
 }
 
@@ -149,7 +159,7 @@ export function makeSpecs(pairs: number, turns: number, minCivs: number, maxCivs
 
 export function runGame(spec: GameSpec): GameResult {
   const t0 = Date.now();
-  const g: GameState = createGame({ seed: spec.seed, numPlayers: spec.numCivs, mapSize: spec.mapSize, maxTurns: spec.turns + 10, balance: spec.balance });
+  const g: GameState = createGame({ seed: spec.seed, numPlayers: spec.numCivs, mapSize: spec.mapSize, maxTurns: spec.turns, victories: spec.victories === false ? [] : undefined, balance: spec.balance });
   if (spec.refuser >= 0) g.players[spec.refuser].ai.refuseTrade = true;
   const n = spec.numCivs;
   const cum = g.players.map(() => ({ sci: 0, tsci: 0, tgold: 0, diff: 0, gdp: 0, partners: 0, migIn: 0, migOut: 0 }));
@@ -172,8 +182,10 @@ export function runGame(spec: GameSpec): GameResult {
   const pol = { mismatch: 0, mismatchN: 0, allianceTurns: 0, ideological: 0, betrayals: 0, msg: 0, pre: 0, griev: 0, soli: 0, rest: 0, moodN: 0, loyaltyFlips: 0 };
   const seenWars = new Set<string>();
 
-  for (let t = 0; t < spec.turns; t++) {
+  let played = 0;
+  for (let t = 0; t < spec.turns && !g.winner; t++) {
     stepTurn(g);
+    played++;
     const base = g.players.map((p) => p.stats.yields.science - p.stats.tradeScience);
     const netGold = new Array(n).fill(0);
     for (const tr of g.trade) {
@@ -308,7 +320,7 @@ export function runGame(spec: GameSpec): GameResult {
     cumTradeGoldNet: cum[p.id].tgold,
     cumDiffusion: cum[p.id].diff,
     cumGdp: cum[p.id].gdp,
-    partnersAvg: cum[p.id].partners / spec.turns,
+    partnersAvg: cum[p.id].partners / played,
     migrantsIn: cum[p.id].migIn,
     migrantsOut: cum[p.id].migOut,
     posture: Math.round(p.ideology.posture * 100) / 100,
@@ -320,7 +332,9 @@ export function runGame(spec: GameSpec): GameResult {
     stance: stance(p.ideology),
     family: govFamily(p),
     foundedReligion: !!p.religion,
-    avgMood: moodSum[p.id] / spec.turns,
+    avgMood: moodSum[p.id] / played,
+    focus: p.ai.focus,
+    progress: Object.fromEntries(victoryTracks(g, p.id).map((t) => [t.kind, Math.round(t.progress * 1000) / 1000])),
   }));
   const relCount = new Map<string, number>();
   let following = 0;
@@ -341,7 +355,7 @@ export function runGame(spec: GameSpec): GameResult {
     mismatchShare: pol.mismatchN ? pol.mismatch / pol.mismatchN : 0,
     ideologicalWars: pol.ideological,
     betrayals: pol.betrayals,
-    avgAlliances: pol.allianceTurns / spec.turns,
+    avgAlliances: pol.allianceTurns / played,
     messengerSpreads: pol.msg,
     preacherSpreads: pol.pre,
     avgGrievanceMood: pol.moodN ? pol.griev / pol.moodN : 0,
@@ -362,6 +376,8 @@ export function runGame(spec: GameSpec): GameResult {
     avgGoodsPerCitizen: samples ? gpcSum / samples : 0,
     avgAmenity: samples ? amenSum / samples : 0,
     politics,
+    victory: g.winner ? { kind: g.winner.kind, player: g.winner.player, turn: g.winner.turn } : null,
+    turnsPlayed: played,
     ms: Date.now() - t0,
   };
 }

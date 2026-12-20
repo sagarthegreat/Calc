@@ -9,7 +9,7 @@ import { emptyStats, processWorldTurn } from "./turn";
 import type { GameSettings, GameState, Player } from "./types";
 import { createUnit } from "./units";
 
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
 
 export interface NewGameOptions extends Partial<GameSettings> {
   seed: number;
@@ -25,6 +25,7 @@ export function createGame(opts: NewGameOptions): GameState {
     civs: opts.civs ?? [],
     humans: opts.humans ?? [],
     maxTurns: opts.maxTurns ?? balance.victory.maxTurns,
+    victories: opts.victories ?? [...balance.victory.kinds],
   };
   const rng = makeRng(settings.seed);
   const { map, starts } = generateMap(balance, settings.mapSize, settings.numPlayers, rng);
@@ -81,7 +82,12 @@ export function createGame(opts: NewGameOptions): GameState {
       peaceTurns: 0,
       betrayals: [],
       monopolies: [],
-      ai: { refuseTrade: false, tradeWillingness: 0.85 + random(rng) * 0.15 },
+      tradeRefusals: {},
+      projects: [],
+      shipArrives: -1,
+      lifetimeCulture: 0,
+      tourismIn: {},
+      ai: { refuseTrade: false, tradeWillingness: 0.85 + random(rng) * 0.15, focus: "" },
     });
   }
 
@@ -106,6 +112,7 @@ export function createGame(opts: NewGameOptions): GameState {
     allianceProposals: [],
     events: [],
     winner: null,
+    wonders: {},
   };
   for (const p of players) {
     const s = starts[p.id];

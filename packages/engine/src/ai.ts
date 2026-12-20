@@ -7,10 +7,13 @@ import { automateBuilder } from "./automation";
 import { applyCommand } from "./commands";
 import { BUILDINGS, DISTRICTS } from "./content/buildings";
 import { aiChooseGovernment, politicsAi } from "./ai-politics";
+import { aiVictoryFocus, defendMarket, marketThreat, spaceBuildValue, wonderBonus } from "./ai-victory";
 import { maxReligions } from "./religion";
 import { hasAbility } from "./content/civs";
 import { RESOURCES } from "./content/terrain";
 import { UNITS } from "./content/units";
+import { PROJECTS } from "./content/projects";
+import { TECH_BY_ID } from "./content/research";
 import { distance } from "./hex";
 import { isLand } from "./mapgen";
 import { random, hashInts, type RngHolder } from "./rng";
@@ -28,6 +31,7 @@ import {
   tileYields,
   tradePartners,
   hasTradeAgreement,
+  isPurchasable,
 } from "./rules";
 import { purchaseCost } from "./commands";
 import type { BuildItem, City, GameState, Player, Unit } from "./types";
@@ -40,6 +44,8 @@ function aiRng(state: GameState, pid: number): RngHolder {
 export function runAiTurn(state: GameState, pid: number): void {
   const p = state.players[pid];
   const rng = aiRng(state, pid);
+  aiVictoryFocus(state, p);
+  defendMarket(state, p, rng);
   respondToProposals(state, p, rng);
   chooseResearch(state, p, rng);
   politicsAi(state, p, rng);
@@ -58,6 +64,7 @@ export function aiAcceptsTrade(state: GameState, p: Player, from: number, rng: R
   if (p.ai.refuseTrade) return false;
   if (p.atWarWith.includes(from)) return false;
   if (spareTradeCapacity(state, p.id) <= 0) return false;
+  if (marketThreat(state, p, from)) return false;
   return random(rng) < p.ai.tradeWillingness;
 }
 
@@ -71,7 +78,8 @@ function seekTrade(state: GameState, p: Player, rng: RngHolder): void {
   if (p.ai.refuseTrade) return;
   const candidates = p.met
     .map((id) => state.players[id])
-    .filter((q) => q.alive && !hasTradeAgreement(state, p.id, q.id) && !p.atWarWith.includes(q.id))
+    .filter((q) => q.alive && !hasTradeAgreement(state, p.id, q.id) && !p.atWarWith.includes(q.id) && !marketThreat(state, p, q.id))
+    .filter((q) => state.turn - (p.tradeRefusals[q.id] ?? -999) >= state.balance.ai.tradeRetryTurns)
     .sort((a, b) => b.stats.yields.science - a.stats.yields.science);
   for (const q of candidates) {
     if (spareTradeCapacity(state, p.id) <= 0) break;
@@ -85,10 +93,10 @@ function seekTrade(state: GameState, p: Player, rng: RngHolder): void {
 
 function setEconomyPolicy(state: GameState, p: Player): void {
   const bal = p.stats.avgAmenityBalance;
-  let share = 0.2 + 0.3 * Math.max(0, p.ideology.outlook);
+  let share = 0.2 + 0.3 * Math.max(0, p.ideology.outlook) + (p.ai.focus === "economic" ? state.balance.ai.victory.economicExportBonus : 0);
   if (bal > 1.5) share += 0.2;
   if (bal < 0) share -= 0.15;
-  share = Math.max(0.05, Math.min(0.7, share));
+  share = Math.max(0.05, Math.min(p.ai.focus === "economic" ? 0.8 : 0.7, share));
   if (Math.abs(share - p.exportShare) > 0.02) applyCommand(state, { type: "setExportShare", player: p.id, share: Math.round(share * 100) / 100 });
   // Extroverted civs open their borders to everyone they have met; insular ones keep them shut.
   for (const q of p.met) {
@@ -104,7 +112,20 @@ const TECH_PRIORITY: Record<string, number> = {
   "star-lore": 0.9, apprenticeship: 1.2, scholasticism: 1.3, construction: 1.1, sanitation: 1.2, banking: 1.2,
 };
 
+/** Techs that lead to space race projects (the project techs and all their prerequisites). */
+const SPACE_PATH: Set<string> = (() => {
+  const out = new Set<string>();
+  const add = (id: string) => {
+    if (out.has(id)) return;
+    out.add(id);
+    for (const r of TECH_BY_ID[id]?.prereqs ?? []) add(r);
+  };
+  for (const pr of PROJECTS) if (pr.tech) add(pr.tech);
+  return out;
+})();
+
 function chooseResearch(state: GameState, p: Player, rng: RngHolder): void {
+  const vb = state.balance.ai.victory;
   for (const kind of ["tech", "civic"] as const) {
     const rs = kind === "tech" ? p.tech : p.civics;
     if (rs.current) continue;
@@ -114,7 +135,8 @@ function chooseResearch(state: GameState, p: Player, rng: RngHolder): void {
     let bestS = Infinity;
     for (const d of opts) {
       const cost = researchCost(state, p.id, d.id, kind);
-      const s = cost / (TECH_PRIORITY[d.id] ?? 1) * (0.9 + random(rng) * 0.2);
+      const space = kind === "tech" && SPACE_PATH.has(d.id) ? (p.ai.focus === "science" ? vb.spaceTechPriorityFocus : vb.spaceTechPriority) : 1;
+      const s = cost / ((TECH_PRIORITY[d.id] ?? 1) * space) * (0.9 + random(rng) * 0.2);
       if (s < bestS) {
         bestS = s;
         best = d;
@@ -238,7 +260,15 @@ function yieldWeights(state: GameState, city: City) {
   const canFound = !p.religion && state.religions.length < maxReligions(state);
   const religious = hasAbility(p.civId, "lamas") ? 0.3 : 0;
   const faith = (p.religion ? 0.7 : canFound ? 0.5 : 0.2) + religious;
-  return { food: growthRoom ? 1.0 : 0.3, production: 1.0, gold: broke ? 1.6 : 0.6, science: 1.1, culture: 0.8, faith };
+  const f = p.ai.focus;
+  return {
+    food: growthRoom ? 1.0 : 0.3,
+    production: 1.0,
+    gold: broke ? 1.6 : 0.6,
+    science: f === "science" ? 1.4 : 1.1,
+    culture: f === "culture" ? 1.3 : 0.8,
+    faith: faith + (f === "religious" ? 0.4 : 0),
+  };
 }
 
 /** Value per 100 production of building an item in a city. */
@@ -252,6 +282,8 @@ export function buildValue(state: GameState, city: City, item: BuildItem): numbe
   let v = 0;
   const mv = militaryBuildValue(state, city, item);
   if (mv !== null) return mv;
+  const sv = spaceBuildValue(state, city, item);
+  if (sv !== null) return sv;
   if (item.kind === "unit") {
     const def = UNITS[item.id];
     if (def.role === "settler") v = wantsSettler(state, p, city) ? 7 * (cost / 100) : -1;
@@ -265,6 +297,11 @@ export function buildValue(state: GameState, city: City, item: BuildItem): numbe
     for (const [k, pct] of Object.entries(def.percent ?? {})) v += (w as Record<string, number>)[k] * (pct ?? 0) * city.last.yields.production;
     v += (def.amenities ?? 0) * amenityW + (def.housing ?? 0) * housingW;
     v -= (def.maintenance ?? 0) * (p.gold < 30 ? 1.2 : 0.4);
+    if (def.wonder) {
+      const bonus = wonderBonus(state, city, def);
+      if (bonus < 0) return -1;
+      v += bonus;
+    }
   } else {
     const def = DISTRICTS[item.id];
     if (def.yieldType) {
@@ -316,7 +353,7 @@ export function goodsValue(state: GameState, p: Player): number {
   let v = 2.2 * Math.max(0, 1 - g / knee);
   if (p.stats.avgAmenityBalance < 0) v += 1.2 * Math.min(3, -p.stats.avgAmenityBalance);
   if (tradePartners(state, p.id).length) v += 0.4 + 0.6 * Math.max(0, p.ideology.outlook);
-  return v;
+  return p.ai.focus === "economic" ? v * state.balance.ai.victory.economicGoodsMult : v;
 }
 
 function chooseProduction(state: GameState, p: Player): void {
@@ -349,7 +386,7 @@ function spendGold(state: GameState, p: Player): void {
   let best: { city: City; item: BuildItem; v: number; cost: number } | null = null;
   for (const city of citiesOf(state, p.id)) {
     for (const opt of buildOptions(state, city)) {
-      if (opt.kind === "district") continue;
+      if (!isPurchasable(opt)) continue;
       const cost = purchaseCost(state, p.id, opt, "gold");
       if (cost > p.gold - reserve) continue;
       const v = buildValue(state, city, opt);

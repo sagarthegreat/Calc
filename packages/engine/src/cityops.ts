@@ -1,6 +1,7 @@
 import { checkElimination } from "./combat";
 import { BUILDINGS, DISTRICTS } from "./content/buildings";
 import { CIV_BY_ID } from "./content/civs";
+import { PROJECT_BY_ID } from "./content/projects";
 import { RESOURCES } from "./content/terrain";
 import { UNITS } from "./content/units";
 import { neighbors } from "./hex";
@@ -138,9 +139,15 @@ export function completeItem(state: GameState, city: City, item: BuildItem): voi
     createUnit(state, city.owner, item.id, city.tile);
     addEvent(state, p.id, "unit", `${city.name} trained ${def.role === "general" ? "a General" : `a ${def.name}`}`, city.tile);
   } else if (item.kind === "building") {
+    const def = BUILDINGS[item.id];
     city.buildings.push(item.id);
-    city.wallHp += BUILDINGS[item.id]?.wallHp ?? 0;
-    addEvent(state, p.id, "building", `${city.name} built ${BUILDINGS[item.id]?.name ?? item.id}`, city.tile);
+    city.wallHp += def?.wallHp ?? 0;
+    if (def?.wonder) {
+      state.wonders[item.id] = p.id;
+      for (const q of state.players) addEvent(state, q.id, "wonder", q.id === p.id ? `${city.name} completed the ${def.name}` : `${p.name} completed the ${def.name}`, q.id === p.id ? city.tile : undefined);
+    } else addEvent(state, p.id, "building", `${city.name} built ${def?.name ?? item.id}`, city.tile);
+  } else if (item.kind === "project") {
+    completeProject(state, city, item.id);
   } else {
     const def = DISTRICTS[item.id];
     const site = districtSite(state, city, def);
@@ -151,6 +158,23 @@ export function completeItem(state: GameState, city: City, item: BuildItem): voi
     t.improvement = "district";
     t.feature = null;
     addEvent(state, p.id, "district", `${city.name} completed ${def.name}`, site);
+  }
+}
+
+/** Space race project finished: record it and apply its effect; everyone hears about it. */
+export function completeProject(state: GameState, city: City, id: string): void {
+  const p = state.players[city.owner];
+  const def = PROJECT_BY_ID[id];
+  if (!def || p.projects.includes(id)) return;
+  p.projects.push(id);
+  if (id === "orbital-satellite") p.explored = p.explored.map(() => 1);
+  if (id === "colony-launch") p.shipArrives = state.turn + state.balance.victory.science.travelTurns;
+  for (const q of state.players) {
+    const text =
+      id === "colony-launch"
+        ? `${q.id === p.id ? "Our" : `${p.name}'s`} colony ship has launched and arrives in ${state.balance.victory.science.travelTurns} turns`
+        : `${q.id === p.id ? city.name : p.name} completed ${def.name}`;
+    addEvent(state, q.id, "space", text, q.id === p.id ? city.tile : undefined);
   }
 }
 

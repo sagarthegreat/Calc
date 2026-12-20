@@ -19,6 +19,7 @@ import {
 import { distance } from "./hex";
 import { addGrievance, autoSpread, processPolitics } from "./politics";
 import { founderIncome } from "./religion";
+import { checkVictories, exportMultiplier, processTourism } from "./victory";
 import { RESOURCES } from "./content/terrain";
 import {
   amenityDemand,
@@ -66,6 +67,7 @@ export function emptyStats(): PlayerStats {
     citiesLost: 0,
     warsDeclared: 0,
     maintenance: 0,
+    tourism: 0,
   };
 }
 
@@ -304,7 +306,7 @@ export function processWorldTurn(state: GameState): void {
     s.diffusionSaved = saved;
     // Market dominance running totals.
     for (let j = 0; j < n; j++) {
-      const v = market.sold[p.id][j] * ctxs[p.id].quality;
+      const v = market.sold[p.id][j] * ctxs[p.id].quality * (market.sold[p.id][j] > 0 ? exportMultiplier(state, p.id, j).mult : 1);
       if (v > 0) p.exportTotals[j] = (p.exportTotals[j] ?? 0) + v;
     }
     p.domesticTotal += market.homeQty[p.id] * ctxs[p.id].quality;
@@ -360,7 +362,11 @@ export function processWorldTurn(state: GameState): void {
     );
   }
 
-  // 10. Next turn.
+  // 10. Tourism and victories.
+  processTourism(state);
+  checkVictories(state);
+
+  // 11. Next turn.
   state.turn++;
   for (const u of state.units) u.moves = maxMoves(u);
   for (const p of state.players) p.endedTurn = !p.alive;
@@ -370,6 +376,9 @@ export function processWorldTurn(state: GameState): void {
   updateConcealment(state);
   if (state.turn > state.settings.maxTurns && !state.winner) {
     const best = [...state.players].filter((p) => p.alive).sort((a, z) => z.stats.score - a.stats.score)[0];
-    if (best) state.winner = { player: best.id, kind: "score" };
+    if (best) {
+      state.winner = { player: best.id, kind: "score", turn: state.turn - 1 };
+      for (const p of state.players) addEvent(state, p.id, "victory", `${best.name} won on score at the turn limit`);
+    }
   }
 }

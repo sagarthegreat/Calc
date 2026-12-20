@@ -26,3 +26,6 @@ export * from "./politics";
 export * from "./religion";
 export * from "./ai-politics";
 export * from "./content/politics";
+export * from "./victory";
+export * from "./content/projects";
+export * from "./ai-victory";
