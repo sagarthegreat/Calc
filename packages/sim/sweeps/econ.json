@@ -1,0 +1,5 @@
+{
+  "current (floor 8/turn, 75%)": {},
+  "floor 10/turn": { "victory": { "economic": { "minExportPerTurn": 10 } } },
+  "floor 12/turn": { "victory": { "economic": { "minExportPerTurn": 12 } } }
+}

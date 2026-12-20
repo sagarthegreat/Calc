@@ -11,13 +11,15 @@
 import { betrayalOnWar, isIdeologicalWar, policyMaintenance, policyMorale, politicalMorale, type MoodLine } from "./politics";
 import { BUILDINGS } from "./content/buildings";
 import { hasAbility } from "./content/civs";
-import { UNITS, type UnitClass } from "./content/units";
+import { UNITS, isAir, unitDomain, type UnitClass } from "./content/units";
 import { addEvent, transferCity } from "./cityops";
 import { attraction } from "./economy";
 import { distance, neighborTable } from "./hex";
 import { random } from "./rng";
 import { cityTiles, knows, moveCost } from "./rules";
 import type { Army, City, GameState, Player, Unit, War } from "./types";
+import { isEmbarked } from "./units";
+import { isLand } from "./mapgen";
 import { unitVisibleTo, visibleTiles } from "./visibility";
 
 // ---------- Wars ----------
@@ -64,6 +66,7 @@ export function makePeace(state: GameState, a: number, b: number): void {
   state.peaceProposals = state.peaceProposals.filter((x) => !((x.from === a && x.to === b) || (x.from === b && x.to === a)));
   // Armies left inside the other side's borders go home.
   for (const u of state.units) {
+    if (isAir(u.type)) continue;
     const owner = state.map.tiles[u.tile].owner;
     if ((u.owner === a && owner === b) || (u.owner === b && owner === a)) {
       const home = nearestFreeOwnTile(state, u);
@@ -84,9 +87,11 @@ function nearestFreeOwnTile(state: GameState, u: Unit): number {
   let best = -1;
   let bestD = Infinity;
   const occupied = new Set(state.units.filter((x) => x.army && x.id !== u.id).map((x) => x.tile));
+  // Ships go home to open water (their own or nobody's); everything else to their own land.
+  const sea = unitDomain(u.type) === "sea";
   for (let i = 0; i < state.map.tiles.length; i++) {
     const t = state.map.tiles[i];
-    if (t.owner !== u.owner || moveCost(t) === Infinity) continue;
+    if (sea ? isLand(t) || (t.owner >= 0 && t.owner !== u.owner) : t.owner !== u.owner || moveCost(t) === Infinity) continue;
     if (u.army && occupied.has(i)) continue;
     const d = distance(state.map, u.tile, i);
     if (d < bestD) {
@@ -99,7 +104,7 @@ function nearestFreeOwnTile(state: GameState, u: Unit): number {
 
 // ---------- War weariness ----------
 
-function posture(p: Player): number {
+export function posture(p: Player): number {
   return p.ideology.posture;
 }
 
@@ -168,6 +173,10 @@ export function leadType(u: Unit): string {
   return [...u.army.members].sort((a, b) => (UNITS[b].strength ?? 0) - (UNITS[a].strength ?? 0))[0] ?? u.type;
 }
 
+/** Classes that fight hand to hand (melee): infantry and cavalry on land, every warship at sea. */
+const MELEE: (UnitClass | undefined)[] = ["infantry", "cavalry", "fleet", "raider", "escort", "carrier"];
+const RANGED: (UnitClass | undefined)[] = ["ranged", "siege", "fleet"];
+
 function bestOf(members: string[], f: (cls: UnitClass | undefined) => boolean, key: "strength" | "ranged"): string | null {
   let best: string | null = null;
   for (const m of members) {
@@ -179,18 +188,18 @@ function bestOf(members: string[], f: (cls: UnitClass | undefined) => boolean, k
 }
 
 /** How an army attacks a target at distance d: melee next to it, ranged at up to 2 tiles. */
-export function attackMode(u: Unit, d: number): "melee" | "ranged" | null {
+export function attackMode(u: Unit, d: number, crossDomain = false): "melee" | "ranged" | null {
   if (!u.army) return null;
-  const hasMelee = u.army.members.some((m) => UNITS[m].cls === "infantry" || UNITS[m].cls === "cavalry");
+  const hasMelee = u.army.members.some((m) => MELEE.includes(UNITS[m].cls));
   const hasRanged = u.army.members.some((m) => UNITS[m].ranged !== undefined);
-  if (d === 1 && hasMelee) return "melee";
+  if (d === 1 && hasMelee && !crossDomain) return "melee";
   if (d >= 1 && d <= 2 && hasRanged) return "ranged";
   return null;
 }
 
 export function isCavalryArmy(u: Unit): boolean {
   if (!u.army) return false;
-  const melee = u.army.members.filter((m) => UNITS[m].cls === "infantry" || UNITS[m].cls === "cavalry");
+  const melee = u.army.members.filter((m) => MELEE.includes(UNITS[m].cls));
   return melee.length > 0 && melee.every((m) => UNITS[m].cls === "cavalry");
 }
 
@@ -266,6 +275,7 @@ export function militaryMaintenance(state: GameState, pid: number): number {
   for (const u of state.units) {
     if (u.owner !== pid) continue;
     if (u.type === "general") generals++;
+    if (isAir(u.type)) costs.push(c.maintenancePerMember + Math.floor(UNITS[u.type].cost / c.maintenanceCostDivisor));
     if (!u.army) continue;
     if (u.army.general) generals++;
     for (const m of u.army.members) costs.push(c.maintenancePerMember + Math.floor(UNITS[m].cost / c.maintenanceCostDivisor));
@@ -278,7 +288,9 @@ export function militaryMaintenance(state: GameState, pid: number): number {
 export function militaryPower(state: GameState, pid: number): number {
   let s = 0;
   for (const u of state.units) {
-    if (u.owner !== pid || !isArmy(u)) continue;
+    if (u.owner !== pid) continue;
+    if (isAir(u.type)) s += Math.max(UNITS[u.type].strength ?? 0, UNITS[u.type].ranged ?? 0);
+    if (!isArmy(u)) continue;
     for (const m of u.army.members) s += Math.max(UNITS[m].strength ?? 0, UNITS[m].ranged ?? 0);
   }
   return s;
@@ -331,7 +343,7 @@ export function fightingMorale(state: GameState, u: Unit, enemy = -1): number {
   return Math.max(0, Math.min(m.max, morale + extra));
 }
 
-function changeMorale(state: GameState, u: Unit, delta: number, enemy: number): void {
+export function changeMorale(state: GameState, u: Unit, delta: number, enemy: number): void {
   if (!u.army) return;
   const c = state.balance.combat;
   let d = delta;
@@ -387,6 +399,7 @@ function terrainDefense(state: GameState, tile: number): Modifier[] {
   const c = state.balance.combat;
   const t = state.map.tiles[tile];
   const out: Modifier[] = [];
+  if (!isLand(t)) return out;
   if (t.hills) out.push({ label: "Hills", pct: c.hillsDefense });
   if (t.feature === "forest" || t.feature === "jungle") out.push({ label: t.feature === "forest" ? "Forest" : "Jungle", pct: c.forestDefense });
   return out;
@@ -410,11 +423,14 @@ export function flankers(state: GameState, attacker: Unit, targetTile: number): 
   return Math.min(n, state.balance.combat.maxFlankers);
 }
 
-function defendingArmyStrength(state: GameState, d: Unit, enemy = -1): Strength {
+export function defendingArmyStrength(state: GameState, d: Unit, enemy = -1): Strength {
   const c = state.balance.combat;
   const best = bestOf(d.army!.members, () => true, "strength")!;
-  const base = (UNITS[best].strength ?? 0) + sizeBonus(state, d);
+  // Embarked armies defend weakly: the transport, not the troops, takes the fight.
+  const embarked = isEmbarked(state, d);
+  const base = embarked ? state.balance.naval.embarkedStrength : (UNITS[best].strength ?? 0) + sizeBonus(state, d);
   const mods: Modifier[] = [...terrainDefense(state, d.tile)];
+  if (embarked) mods.push({ label: "Embarked", pct: 0 });
   if (d.army!.fortify >= 1) mods.push({ label: "Fortified", pct: c.fortifyDefense });
   if (d.army!.promotions.includes("entrenched")) mods.push({ label: "Entrenched", pct: c.promotionBonus });
   const v = veteranMod(state, d);
@@ -428,7 +444,7 @@ export function cityStrength(state: GameState, city: City): Strength {
   const cc = state.balance.combat.city;
   const p = state.players[city.owner];
   let bestUnit = 0;
-  for (const def of Object.values(UNITS)) if (def.role === "military" && def.cls !== "siege" && knows(p, def)) bestUnit = Math.max(bestUnit, def.strength ?? 0);
+  for (const def of Object.values(UNITS)) if (def.role === "military" && !def.domain && def.cls !== "siege" && knows(p, def)) bestUnit = Math.max(bestUnit, def.strength ?? 0);
   let base = Math.max(cc.baseStrength, bestUnit - cc.belowBestUnit);
   const g = armyAt(state, city.tile);
   const mods: Modifier[] = [];
@@ -469,7 +485,7 @@ export interface AttackPreview {
   flankers: number;
 }
 
-function damage(state: GameState, a: number, d: number): number {
+export function damage(state: GameState, a: number, d: number): number {
   const c = state.balance.combat;
   if (a <= 0) return 0;
   if (d <= 0) return 999;
@@ -496,9 +512,12 @@ export function previewAttack(state: GameState, u: Unit, tile: number): AttackPr
   if (!isArmy(u)) return fail("only armies attack");
   if (u.moves <= 0) return fail("no moves left");
   if (u.army.morale <= 0) return fail("morale is 0: this army cannot fight");
+  if (isEmbarked(state, u)) return fail("embarked armies cannot attack");
   const d = distance(state.map, u.tile, tile);
-  const mode = attackMode(u, d);
-  if (!mode) return fail(d > 2 ? "out of range" : "this army cannot attack at that range");
+  // Melee stays in its own element: armies fight on land, fleets at sea. Ranged fire crosses the shoreline.
+  const crossDomain = (unitDomain(u.type) === "sea") === isLand(state.map.tiles[tile]);
+  const mode = attackMode(u, d, crossDomain);
+  if (!mode) return fail(d > 2 ? "out of range" : crossDomain && d === 1 ? "melee cannot cross the shoreline" : "this army cannot attack at that range");
   const city = state.cities.find((x) => x.tile === tile);
   const defender = armyAt(state, tile);
   const civilians = state.units.filter((x) => x.tile === tile && !x.army);
@@ -522,7 +541,7 @@ export function previewAttack(state: GameState, u: Unit, tile: number): AttackPr
   const atkMods: Modifier[] = [];
   let base: number;
   if (mode === "melee") {
-    const best = bestOf(u.army.members, (k) => k === "infantry" || k === "cavalry", "strength")!;
+    const best = bestOf(u.army.members, (k) => MELEE.includes(k), "strength")!;
     base = (UNITS[best].strength ?? 0) + sizeBonus(state, u);
     const support = u.army.members.filter((m) => UNITS[m].ranged !== undefined).length;
     if (support) atkMods.push({ label: "Ranged support", pct: support * c.rangedSupportPerMember });
@@ -530,7 +549,7 @@ export function previewAttack(state: GameState, u: Unit, tile: number): AttackPr
     if (state.map.tiles[u.tile].feature === "marsh") atkMods.push({ label: "From marsh", pct: -c.marshAttackPenalty });
     if (isCavalryArmy(u) && isOpen(state, tile) && target !== "city") atkMods.push({ label: "Cavalry charge", pct: c.cavalryChargeBonus });
   } else {
-    const best = bestOf(u.army.members, (k) => k === "ranged" || k === "siege", "ranged")!;
+    const best = bestOf(u.army.members, (k) => RANGED.includes(k), "ranged")!;
     base = (UNITS[best].ranged ?? 0) + sizeBonus(state, u);
     if (UNITS[best].cls === "siege" && target !== "city") atkMods.push({ label: "Siege vs army", pct: c.siegeVsArmy - 1 });
   }
@@ -571,7 +590,7 @@ export function previewAttack(state: GameState, u: Unit, tile: number): AttackPr
   }
   // City.
   const cs = cityStrength(state, city!);
-  const siege = mode === "ranged" && UNITS[bestOf(u.army.members, (k) => k === "ranged" || k === "siege", "ranged")!].cls === "siege";
+  const siege = mode === "ranged" && UNITS[bestOf(u.army.members, (k) => RANGED.includes(k), "ranged")!].cls === "siege";
   const raw = damage(state, attacker.total, cs.total);
   let wallDamage = 0;
   let cityDamage = raw;
@@ -607,13 +626,13 @@ export interface AttackResult {
   razed: boolean;
 }
 
-function roll(state: GameState): number {
+export function roll(state: GameState): number {
   const r = state.balance.combat.damageRandom;
   return 1 - r + 2 * r * random(state);
 }
 
 /** Apply damage to an army. Each time its health empties one unit is lost. Returns members lost and whether it was destroyed. */
-function damageArmy(state: GameState, u: Unit, dmg: number): { lost: number; destroyed: boolean } {
+export function damageArmy(state: GameState, u: Unit, dmg: number): { lost: number; destroyed: boolean } {
   let lost = 0;
   u.hp -= dmg;
   while (u.hp <= 0 && u.army && u.army.members.length) {
@@ -627,12 +646,12 @@ function damageArmy(state: GameState, u: Unit, dmg: number): { lost: number; des
   return { lost, destroyed: !u.army || u.army.members.length === 0 };
 }
 
-function removeUnitById(state: GameState, id: number): void {
+export function removeUnitById(state: GameState, id: number): void {
   const k = state.units.findIndex((x) => x.id === id);
   if (k >= 0) state.units.splice(k, 1);
 }
 
-function recordLosses(state: GameState, loser: number, winner: number, units: number): void {
+export function recordLosses(state: GameState, loser: number, winner: number, units: number): void {
   if (units <= 0) return;
   const w = state.balance.combat.weariness;
   state.players[loser].stats.unitsLost += units;
@@ -643,7 +662,7 @@ function recordLosses(state: GameState, loser: number, winner: number, units: nu
   addWeariness(state, winner, loser, w.perUnitKilled * units, "win");
 }
 
-function offensiveKillMorale(state: GameState, u: Unit, base: number): number {
+export function offensiveKillMorale(state: GameState, u: Unit, base: number): number {
   const p = state.players[u.owner];
   if (posture(p) < state.balance.combat.morale.offensiveThreshold) return 0;
   return base * (hasAbility(p.civId, "tumen") ? 2 : 1);
@@ -868,6 +887,7 @@ export function cityStrikes(state: GameState): void {
 }
 
 function isEncircled(state: GameState, u: Unit): boolean {
+  if (!isLand(state.map.tiles[u.tile])) return false;
   const nt = neighborTable(state.map);
   let enemies = 0;
   for (let k = 0; k < 6; k++) {
@@ -914,10 +934,17 @@ export function processMilitaryTurn(state: GameState): void {
       a.morale += Math.sign(base - a.morale) * Math.min(c.morale.restRecovery, Math.abs(base - a.morale));
     }
     if (!a.fought) {
-      const heal = owner === u.owner ? c.heal.own : owner < 0 ? c.heal.neutral : atWar(state, owner, u.owner) ? c.heal.enemy : c.heal.neutral;
+      let heal = owner === u.owner ? c.heal.own : owner < 0 ? c.heal.neutral : atWar(state, owner, u.owner) ? c.heal.enemy : c.heal.neutral;
+      if (!isLand(state.map.tiles[u.tile])) {
+        // Ships mend in port (next to one of your cities), slowly in your own waters, not at all elsewhere.
+        const h = state.balance.naval.shipHeal;
+        const port = state.cities.some((x) => x.owner === u.owner && distance(state.map, x.tile, u.tile) === 1);
+        heal = port ? h.port : owner === u.owner ? h.own : h.other;
+      }
       u.hp = Math.min(state.balance.units.maxHp, u.hp + heal);
     }
-    a.fortify = u.moves >= armyMoves(u) && !a.fought ? Math.min(2, a.fortify + 1) : 0;
+    // Armies dig in on land; fleets and embarked armies cannot fortify.
+    a.fortify = u.moves >= armyMoves(u) && !a.fought && isLand(state.map.tiles[u.tile]) ? Math.min(2, a.fortify + 1) : 0;
     a.fought = false;
     a.pinned = false;
   }

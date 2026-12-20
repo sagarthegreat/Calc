@@ -52,6 +52,7 @@ import {
 } from "./politics";
 import { foundReligion, majorityReligion, preacherCost } from "./religion";
 import { distance, neighbors } from "./hex";
+import { rebase, strike, type StrikeTarget } from "./air";
 
 export type Command =
   | { type: "moveUnit"; player: number; unit: number; to: number }
@@ -88,6 +89,8 @@ export type Command =
   | { type: "proposeAlliance"; player: number; to: number }
   | { type: "respondAlliance"; player: number; from: number; accept: boolean }
   | { type: "leaveAlliance"; player: number; partner: number }
+  | { type: "strike"; player: number; unit: number; target: StrikeTarget }
+  | { type: "rebase"; player: number; unit: number; tile: number; carrier?: number }
   | { type: "endTurn"; player: number };
 
 export interface CommandResult {
@@ -254,6 +257,18 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       const r = attack(state, u, cmd.tile, !!cmd.raze);
       return r.ok ? OK : fail(r.error ?? "cannot attack");
     }
+    case "strike": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      if (!u || u.owner !== p.id) return fail("no such air wing");
+      const r = strike(state, u, cmd.target);
+      return r.ok ? OK : fail(r.error ?? "cannot strike");
+    }
+    case "rebase": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      if (!u || u.owner !== p.id) return fail("no such air wing");
+      const err = rebase(state, u, cmd.tile, cmd.carrier);
+      return err ? fail(err) : OK;
+    }
     case "declareWar": {
       const q = state.players[cmd.target];
       if (!q || !q.alive || q.id === p.id) return fail("no such player");
@@ -308,7 +323,7 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       const type = u.army.members[cmd.member];
       if (!type) return fail("no such member");
       const free = neighbors(state.map, u.tile).find(
-        (v) => canEnter(state, p.id, v) && !state.units.some((x) => x.tile === v && (x.army || x.owner !== p.id)),
+        (v) => canEnter(state, p.id, v, type) && !state.units.some((x) => x.tile === v && (x.army || x.owner !== p.id)),
       );
       if (free === undefined) return fail("no free tile next to this army");
       u.army.members.splice(cmd.member, 1);

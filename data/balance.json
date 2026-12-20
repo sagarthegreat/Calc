@@ -233,7 +233,13 @@
   "victory": {
     "_doc": "Milestone 6. Five victories plus score at maxTurns. Thresholds are placeholders tuned by the sim (docs/M6-RESULTS.md).",
     "maxTurns": 360,
-    "kinds": ["science", "culture", "religious", "domination", "economic"],
+    "kinds": [
+      "science",
+      "culture",
+      "religious",
+      "domination",
+      "economic"
+    ],
     "science": {
       "projectCosts": {
         "orbital-satellite": 600,
@@ -331,6 +337,35 @@
       "embargoAt": 0.9,
       "embargoThreat": 0.85,
       "embargoChance": 0.2
+    },
+    "naval": {
+      "_doc": "AI navies and air power (milestone 7).",
+      "shipsPerCoastalCity": 0.25,
+      "shipsPerCoastalCityAtWar": 0.6,
+      "overseasWarShips": 3,
+      "mix": {
+        "fleet": 0.6,
+        "escort": 0.25,
+        "raider": 0.15
+      },
+      "maxEscorts": 3,
+      "privateerGrievance": 15,
+      "privateerPosture": 0.3,
+      "maxPrivateers": 2,
+      "shipValue": 3.0,
+      "shipValueAtWar": 2.5,
+      "overseasWarMult": 0.6,
+      "overseasFleetRatio": 0.8,
+      "wingsPerCity": 0.35,
+      "wingsPerCityAtWar": 0.6,
+      "fighterShare": 0.5,
+      "fighterShareDefensive": 0.7,
+      "airValue": 3.5,
+      "strikeMaxLossShare": 0.6,
+      "routeStrikeValue": 18,
+      "luxuryStrikeValue": 12,
+      "cityStrikeWeight": 0.6,
+      "retreatHp": 40
     }
   },
   "score": {
@@ -558,5 +593,47 @@
     "preacherCostPerEra": 25,
     "preacherMoves": 3,
     "holyCityShare": 1.0
+  },
+  "naval": {
+    "_doc": "Sea regions, fleets, embarkation, sea control, blockades and raids (milestone 7).",
+    "regionTiles": 36,
+    "embarkTech": "shipwright",
+    "oceanTech": "cartography",
+    "embarkedStrength": 10,
+    "embarkedMoves": 3,
+    "controlMargin": 1.5,
+    "controlWeights": {
+      "fleet": 1.0,
+      "escort": 0.6,
+      "carrier": 0.6,
+      "raider": 0.0
+    },
+    "blockadeAmenities": 2,
+    "blockadeLoyalty": 4,
+    "raidGoldPerRoute": 6,
+    "raidGoldShare": 0.5,
+    "privateerGrievance": 3,
+    "raidWeariness": 1,
+    "landRaidRadius": 1,
+    "shipHeal": {
+      "port": 20,
+      "own": 10,
+      "other": 0
+    },
+    "airSlotsPerCity": 2,
+    "airSlotsPerCarrier": 2
+  },
+  "air": {
+    "_doc": "Air wings: based in a city or on a carrier, one strike per turn in range (milestone 7).",
+    "strikeDamageMult": 1.0,
+    "bombardMoraleLoss": 10,
+    "strikeWeariness": 1.5,
+    "defensiveBombedMult": 0.35,
+    "offensiveCityHitMorale": 3,
+    "interceptDamageBase": 35,
+    "escortLossMult": 0.5,
+    "routeCutTurns": 1,
+    "heal": 15,
+    "revealRange": 1.0
   }
 }

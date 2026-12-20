@@ -50,11 +50,20 @@ export function visibleTiles(state: GameState, pid: number): Set<number> {
   }
   for (const u of state.units) {
     if (!who.has(u.owner)) continue;
+    // Fighter wings scout everything within their range.
+    if (UNITS[u.type]?.cls === "fighter") {
+      for (const i of radius(state.map, u.tile, fighterSight(state, u))) out.add(i);
+      continue;
+    }
     for (const i of radius(state.map, u.tile, sightRange(state, u.tile))) if (lineOfSight(state, u.tile, i)) out.add(i);
   }
   for (const c of state.cities) if (who.has(c.owner)) for (const i of radius(state.map, c.tile, 3)) out.add(i);
   for (let i = 0; i < state.map.tiles.length; i++) if (who.has(state.map.tiles[i].owner)) out.add(i);
   return out;
+}
+
+export function fighterSight(state: GameState, u: Unit): number {
+  return Math.floor((UNITS[u.type]?.range ?? 0) * state.balance.air.revealRange);
 }
 
 /** Scouts and cavalry armies spot armies hiding in forest or jungle within their sight. */
@@ -81,6 +90,7 @@ export function unitVisibleTo(state: GameState, pid: number, u: Unit, visible?: 
     if (x.owner !== pid) continue;
     const d = distance(map, x.tile, u.tile);
     if (d <= 1) return true;
+    if (UNITS[x.type]?.cls === "fighter" && d <= fighterSight(state, x)) return true;
     if (isSpotter(x) && d <= sightRange(state, x.tile) && lineOfSight(state, x.tile, u.tile)) return true;
   }
   for (const c of state.cities) if (c.owner === pid && distance(map, c.tile, u.tile) <= 1) return true;

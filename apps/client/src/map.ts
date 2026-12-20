@@ -53,9 +53,16 @@ const EDGE_CORNERS: [number, number][] = [
   [1, 2], // south-east
 ];
 
+export interface MapOptions {
+  /** Show sea regions, their names and who controls each. */
+  seas?: boolean;
+  /** Highlight tiles within r of a tile (an air wing's range). */
+  range?: { tile: number; r: number };
+}
+
 export interface MapView {
   app: Application;
-  redraw(state: GameState, viewer: number, selected: { unit?: number; tile?: number; path?: number[]; attack?: number }): void;
+  redraw(state: GameState, viewer: number, selected: { unit?: number; tile?: number; path?: number[]; attack?: number }, opts?: MapOptions): void;
   centerOn(state: GameState, tile: number): void;
   zoomBy(f: number): void;
   onTap: (tile: number) => void;
@@ -73,9 +80,11 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
   const fog = new Graphics();
   const borders = new Graphics();
   const marks = new Graphics();
+  const seaLayer = new Graphics();
+  const seaLabels = new Container();
   const labels = new Container();
   const units = new Container();
-  world.addChild(terrain, detail, borders, marks, fog, labels, units);
+  world.addChild(terrain, detail, seaLayer, borders, marks, fog, labels, seaLabels, units);
 
   let scale = 1;
   world.scale.set(scale);
@@ -190,7 +199,7 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
   const resStyle = new TextStyle({ fontFamily: "Alegreya Sans, system-ui, sans-serif", fontSize: 9, fontWeight: "800", fill: 0xffffff });
 
   let terrainKey = "";
-  view.redraw = (state, viewer, sel) => {
+  view.redraw = (state, viewer, sel, opts = {}) => {
     dims = state.map;
     const me = state.players[viewer];
     const explored = me.explored;
@@ -309,8 +318,46 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
       borders.poly(hexPoints(x, y, HEX)).fill({ color, alpha: 0.08 });
     }
 
+    // Sea regions: boundaries, controller tint and names.
+    seaLayer.clear();
+    seaLabels.removeChildren().forEach((c) => c.destroy());
+    if (opts.seas) {
+      for (let i = 0; i < tiles.length; i++) {
+        const t = tiles[i];
+        if (t.sea < 0 || !explored[i]) continue;
+        const { x, y } = tileToPixel(state.map, i, HEX);
+        const ctl = state.seaControl[t.sea] ?? -1;
+        if (ctl >= 0) seaLayer.poly(hexPoints(x, y, HEX)).fill({ color: state.players[ctl].color, alpha: 0.28 });
+        const pts = hexPoints(x, y, HEX);
+        for (let k = 0; k < 6; k++) {
+          const n = neighborDir(state.map, i, k);
+          if (n < 0 || tiles[n].sea === t.sea || tiles[n].sea < 0) continue;
+          const [a, b] = EDGE_CORNERS[k];
+          seaLayer.moveTo(pts[a * 2], pts[a * 2 + 1]).lineTo(pts[b * 2], pts[b * 2 + 1]).stroke({ width: 1.6, color: 0xe8f4ff, alpha: 0.7 });
+        }
+      }
+      for (const r of state.map.seas) {
+        if (!explored[r.center]) continue;
+        const { x, y } = tileToPixel(state.map, r.center, HEX);
+        const ctl = state.seaControl[r.id] ?? -1;
+        const tx = new Text({ text: r.name + (ctl >= 0 ? `\n${state.players[ctl].name}` : ""), style: seaStyle });
+        tx.anchor.set(0.5);
+        tx.position.set(x, y);
+        seaLabels.addChild(tx);
+      }
+    }
+
     // Selection and path.
     marks.clear();
+    if (opts.range) {
+      const c = tileToPixel(state.map, opts.range.tile, HEX);
+      for (let i = 0; i < tiles.length; i++) {
+        if (!explored[i]) continue;
+        const { x, y } = tileToPixel(state.map, i, HEX);
+        if (Math.hypot(x - c.x, y - c.y) > (opts.range.r + 0.5) * W) continue;
+        marks.poly(hexPoints(x, y, HEX - 3)).fill({ color: 0x9fd3ff, alpha: 0.12 });
+      }
+    }
     if (sel.tile !== undefined && sel.tile >= 0) {
       const { x, y } = tileToPixel(state.map, sel.tile, HEX);
       marks.poly(hexPoints(x, y, HEX - 1)).stroke({ width: 3, color: 0xffffff, alpha: 0.95 });
@@ -340,6 +387,11 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
       g.rect(x + 1, y - 2, 10, 9).fill(0xe3d6bc);
       g.poly([x - 1, y - 2, x + 6, y - 9, x + 13, y - 2]).fill(0xb85a3a);
       if (c.buildings.includes("palace")) g.star(x + 10, y - 13, 5, 4, 2).fill(0xffd84a);
+      // Blockaded port: a red ring in the blockader's color.
+      if (c.blockadedBy >= 0) {
+        g.poly(hexPoints(x, y, HEX * 0.82)).stroke({ width: 3, color: 0xff3b30, alpha: 0.95 });
+        g.circle(x - 13, y - 13, 6).fill(state.players[c.blockadedBy].color).stroke({ width: 1.5, color: 0xff3b30 });
+      }
       units.addChild(g);
       const label = `${c.pop}  ${c.name}`;
       const tx = new Text({ text: label, style: nameStyle });
@@ -423,13 +475,16 @@ function unitGlyph(type: string): string {
             ? "Ms"
             : role === "religious"
               ? "Pr"
-              : "W";
+              : role === "air"
+                ? "✈"
+                : "W";
 }
 
 const armyStyle = new TextStyle({ fontFamily: "system-ui, sans-serif", fontSize: 14, fontWeight: "800", fill: 0xffffff });
 const countStyle = new TextStyle({ fontFamily: "Alegreya Sans, system-ui, sans-serif", fontSize: 10, fontWeight: "800", fill: 0xffffff });
 
-const CLASS_GLYPH: Record<string, string> = { infantry: "⚔", ranged: "➶", cavalry: "♞", siege: "✹" };
+const CLASS_GLYPH: Record<string, string> = { infantry: "⚔", ranged: "➶", cavalry: "♞", siege: "✹", fleet: "⚓", raider: "☠", escort: "◈", carrier: "▣" };
+const seaStyle = new TextStyle({ fontFamily: "Alegreya Sans, system-ui, sans-serif", fontSize: 12, fontStyle: "italic", fontWeight: "700", fill: 0xe8f4ff, align: "center", stroke: { color: 0x0a1a28, width: 3 } });
 
 /** An army token: a shield in the owner's color with its lead class, size, health and morale. */
 function drawArmy(state: GameState, u: Unit, x: number, y: number, color: number, selected: boolean, layer: Container, viewer: number): void {
@@ -437,9 +492,13 @@ function drawArmy(state: GameState, u: Unit, x: number, y: number, color: number
   const ax = x + 6;
   const ay = y - 8;
   const g = new Graphics();
-  if (selected) g.roundRect(ax - 15, ay - 15, 30, 30, 8).fill({ color: 0xffffff, alpha: 0.95 });
-  g.roundRect(ax - 12 + 1.5, ay - 12 + 2, 24, 24, 6).fill({ color: 0x000000, alpha: 0.35 });
-  g.roundRect(ax - 12, ay - 12, 24, 24, 6).fill(color).stroke({ width: 2, color: u.owner === viewer ? 0xffffff : 0xff4d3d });
+  // Fleets are round tokens; embarked armies ride a dark hull.
+  const sea = UNITS[u.type]?.domain === "sea";
+  const r = sea ? 12 : 6;
+  if (selected) g.roundRect(ax - 15, ay - 15, 30, 30, sea ? 15 : 8).fill({ color: 0xffffff, alpha: 0.95 });
+  if (!sea && state.map.tiles[u.tile].sea >= 0) g.poly([ax - 16, ay + 6, ax + 16, ay + 6, ax + 11, ay + 14, ax - 11, ay + 14]).fill(0x3b2a1a).stroke({ width: 1, color: 0x000000, alpha: 0.6 });
+  g.roundRect(ax - 12 + 1.5, ay - 12 + 2, 24, 24, r).fill({ color: 0x000000, alpha: 0.35 });
+  g.roundRect(ax - 12, ay - 12, 24, 24, r).fill(color).stroke({ width: 2, color: u.owner === viewer ? 0xffffff : 0xff4d3d });
   // Health (green) and morale (gold) bars under the token.
   const hp = u.hp / state.balance.units.maxHp;
   g.rect(ax - 12, ay + 14, 24, 3).fill({ color: 0x000000, alpha: 0.7 });

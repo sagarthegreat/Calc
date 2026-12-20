@@ -11,6 +11,7 @@ import { govFamily, isAllied, policyLoyalty, politicalMood, politicsAmenities, p
 import { religionCityAmenities, religionCityYields } from "./religion";
 import { RESOURCES } from "./content/terrain";
 import { distance } from "./hex";
+import { openPartners, routeOpen } from "./naval";
 import {
   amenityDemand,
   cityTiles,
@@ -139,6 +140,7 @@ export function computeCityBase(state: GameState, city: City, ctx: PlayerCtx): C
   addYields(base, b.city.perCitizenYields, city.pop);
   addYields(base, religionCityYields(state, city));
   amenityBase += religionCityAmenities(state, city) + politicsAmenities(state, city);
+  if (city.blockadedBy >= 0) amenityBase -= b.naval.blockadeAmenities;
 
   // Population is the multiplier: each citizen adds a percentage to every yield.
   const popMult = 1 + b.city.popYieldBonusPerCitizen * city.pop;
@@ -188,7 +190,7 @@ export function exportPrice(state: GameState, seller: Player, qSeller: number, q
 export function referenceQuality(state: GameState, pid: number, qualities: number[]): number {
   const own = qualities[pid];
   let best = own;
-  for (const q of tradePartners(state, pid)) best = Math.max(best, qualities[q]);
+  for (const q of openPartners(state, pid)) best = Math.max(best, qualities[q]);
   return own + state.balance.goods.comparisonWeight * (best - own);
 }
 
@@ -208,17 +210,18 @@ export function routeScience(state: GameState, self: Player, selfSci: number, ot
   return s;
 }
 
-export function runMarket(state: GameState, ctxs: PlayerCtx[], pool: number[], pops: number[], science: number[]): MarketResult {
+/** `exportable`: goods that may leave the country (blockaded ports keep theirs home); defaults to the whole pool. */
+export function runMarket(state: GameState, ctxs: PlayerCtx[], pool: number[], pops: number[], science: number[], exportable = pool): MarketResult {
   const n = state.players.length;
   const g = state.balance.goods;
   const q = ctxs.map((c) => c.quality);
   const sold = Array.from({ length: n }, () => new Array<number>(n).fill(0));
-  const partners = state.players.map((p) => tradePartners(state, p.id));
+  const partners = state.players.map((p) => openPartners(state, p.id));
   // Offers: each seller splits its export share evenly across partners.
   const offers = Array.from({ length: n }, () => new Array<number>(n).fill(0));
   for (let i = 0; i < n; i++) {
     if (!partners[i].length) continue;
-    const offered = pool[i] * state.players[i].exportShare;
+    const offered = Math.min(pool[i], exportable[i]) * state.players[i].exportShare;
     for (const j of partners[i]) offers[i][j] = offered / partners[i].length;
   }
   // Buyers absorb up to a cap per citizen; excess offers are scaled down and return home unsold.
@@ -273,6 +276,10 @@ export function runMarket(state: GameState, ctxs: PlayerCtx[], pool: number[], p
   // Per-agreement flows for previews and metrics.
   for (const t of state.trade) {
     const { a, b } = t;
+    if (!routeOpen(state, t)) {
+      t.last = { science: [0, 0], gold: [0, 0], goods: [0, 0] };
+      continue;
+    }
     const allied = isAllied(state, a, b);
     const goldA = sold[a][b] * exportPrice(state, state.players[a], q[a], q[b], allied);
     const goldB = sold[b][a] * exportPrice(state, state.players[b], q[b], q[a], allied);
@@ -410,7 +417,7 @@ export function processLoyalty(state: GameState): [number, number][] {
   for (const c of state.cities) {
     const owner = state.players[c.owner];
     const prefers = !c.preferred || prefersOwnGovernment(state, c);
-    const pref = (prefers ? 0 : -l.governmentPreferenceEffect) + policyLoyalty(owner);
+    const pref = (prefers ? 0 : -l.governmentPreferenceEffect) + policyLoyalty(owner) - (c.blockadedBy >= 0 ? state.balance.naval.blockadeLoyalty : 0);
     if (c.pop > 1) {
       const delta = (prefers ? l.recoverPerTurn : 0) + pref;
       c.loyalty = Math.max(pol.loyaltyFloorAbovePop1, Math.min(l.max, c.loyalty + delta));

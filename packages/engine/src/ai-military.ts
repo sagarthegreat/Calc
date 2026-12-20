@@ -24,11 +24,14 @@ import { random, type RngHolder } from "./rng";
 import { canBuild, citiesOf, radius } from "./rules";
 import type { BuildItem, City, GameState, Player, Unit } from "./types";
 import { blockedTiles, canEnter, findPath } from "./units";
+import { isLand } from "./mapgen";
+import { canFightOverseas, navalAi, navalBuildValue } from "./ai-naval";
 
-const MIX: Record<UnitClass, number> = { infantry: 0.5, ranged: 0.25, cavalry: 0.15, siege: 0.1 };
+const MIX: Partial<Record<UnitClass, number>> = { infantry: 0.5, ranged: 0.25, cavalry: 0.15, siege: 0.1 };
 
+/** Land armies (fleets have their own orders in ai-naval). */
 function armies(state: GameState, pid: number): Unit[] {
-  return state.units.filter((u) => u.owner === pid && isArmy(u));
+  return state.units.filter((u) => u.owner === pid && isArmy(u) && !UNITS[u.type]?.domain);
 }
 
 function memberCount(state: GameState, pid: number): number {
@@ -36,10 +39,26 @@ function memberCount(state: GameState, pid: number): number {
 }
 
 function queuedMilitary(state: GameState, pid: number): number {
-  return state.cities.filter((c) => c.owner === pid && c.queue[0]?.kind === "unit" && UNITS[c.queue[0].id]?.role === "military").length;
+  return state.cities.filter((c) => c.owner === pid && c.queue[0]?.kind === "unit" && UNITS[c.queue[0].id]?.role === "military" && !UNITS[c.queue[0].id].domain).length;
 }
 
+const cityDistCache = new WeakMap<GameState, { turn: number; cities: number; d: Map<number, number> }>();
+
 function minCityDistance(state: GameState, a: number, b: number): number {
+  let c = cityDistCache.get(state);
+  if (!c || c.turn !== state.turn || c.cities !== state.cities.length) {
+    c = { turn: state.turn, cities: state.cities.length, d: new Map() };
+    cityDistCache.set(state, c);
+  }
+  const key = Math.min(a, b) * 64 + Math.max(a, b);
+  const hit = c.d.get(key);
+  if (hit !== undefined) return hit;
+  const v = minCityDistanceRaw(state, a, b);
+  c.d.set(key, v);
+  return v;
+}
+
+function minCityDistanceRaw(state: GameState, a: number, b: number): number {
   let best = Infinity;
   const ac = citiesOf(state, a);
   const bc = citiesOf(state, b);
@@ -64,9 +83,9 @@ export function desiredMembers(state: GameState, p: Player): number {
   return Math.max(1, Math.round(cities * per));
 }
 
-function classCounts(state: GameState, pid: number): Record<UnitClass, number> {
-  const out: Record<UnitClass, number> = { infantry: 0, ranged: 0, cavalry: 0, siege: 0 };
-  for (const u of armies(state, pid)) for (const m of u.army!.members) out[UNITS[m].cls!]++;
+function classCounts(state: GameState, pid: number): Partial<Record<UnitClass, number>> {
+  const out: Partial<Record<UnitClass, number>> = { infantry: 0, ranged: 0, cavalry: 0, siege: 0 };
+  for (const u of armies(state, pid)) for (const m of u.army!.members) out[UNITS[m].cls!] = (out[UNITS[m].cls!] ?? 0) + 1;
   return out;
 }
 
@@ -86,6 +105,8 @@ function bestOfClass(state: GameState, city: City, cls: UnitClass): string | nul
  */
 export function militaryBuildValue(state: GameState, city: City, item: BuildItem): number | null {
   const p = state.players[city.owner];
+  const nv = navalBuildValue(state, city, item);
+  if (nv !== null) return nv;
   if (item.kind === "unit") {
     const def = UNITS[item.id];
     if (def.role === "general") {
@@ -104,7 +125,7 @@ export function militaryBuildValue(state: GameState, city: City, item: BuildItem
     for (const cls of Object.keys(MIX) as UnitClass[]) {
       if (cls === "siege" && !offensive) continue;
       if (!bestOfClass(state, city, cls)) continue;
-      const g = MIX[cls] - counts[cls] / total;
+      const g = (MIX[cls] ?? 0) - (counts[cls] ?? 0) / total;
       if (g > gap) {
         gap = g;
         wanted = cls;
@@ -181,9 +202,12 @@ function considerWar(state: GameState, p: Player, rng: RngHolder): void {
     if (ratio < need) continue;
     const myCap = state.cities.find((c) => c.id === p.capitalCityId);
     const target = citiesOf(state, q).sort((a, b) => distance(state.map, a.tile, myCap?.tile ?? a.tile) - distance(state.map, b.tile, myCap?.tile ?? b.tile))[0];
-    if (!myCap || !target || state.map.tiles[myCap.tile].area !== state.map.tiles[target.tile].area) continue;
+    if (!myCap || !target) continue;
+    // Overseas wars need embarkation and a fleet to match theirs.
+    const overseas = state.map.tiles[myCap.tile].area !== state.map.tiles[target.tile].area;
+    if (overseas && !canFightOverseas(state, p, q)) continue;
     if (isAllied(state, p.id, q)) continue;
-    const score = (ratio / (1 + d / 10)) * (1 + Math.min(1, (p.grievances[q] ?? 0) / 30)) * (isIdeologicalWar(state, p.id, q) ? 1.3 : 1) * threatWarBonus(state, q) * (p.ai.focus === "domination" && originalCapital(state, q)?.owner === q ? 1.3 : 1);
+    const score = (overseas ? ai.naval.overseasWarMult : 1) * (ratio / (1 + d / 10)) * (1 + Math.min(1, (p.grievances[q] ?? 0) / 30)) * (isIdeologicalWar(state, p.id, q) ? 1.3 : 1) * threatWarBonus(state, q) * (p.ai.focus === "domination" && originalCapital(state, q)?.owner === q ? 1.3 : 1);
     if (score > bestScore) {
       bestScore = score;
       best = q;
@@ -215,7 +239,7 @@ function bestAttack(state: GameState, u: Unit): { tile: number; value: number } 
   return best;
 }
 
-function tryAttack(state: GameState, u: Unit): boolean {
+export function tryAttack(state: GameState, u: Unit): boolean {
   if (!state.units.includes(u) || u.moves <= 0 || !u.army || u.army.morale <= 0) return false;
   const a = bestAttack(state, u);
   if (!a) return false;
@@ -239,7 +263,7 @@ function stagingTile(state: GameState, u: Unit, city: City, blocked: Set<number>
   let bestD = Infinity;
   for (const t of radius(state.map, city.tile, want)) {
     if (distance(state.map, t, city.tile) !== want) continue;
-    if (!canEnter(state, u.owner, t) || blocked.has(t)) continue;
+    if (!isLand(state.map.tiles[t]) || !canEnter(state, u.owner, t) || blocked.has(t)) continue;
     if (state.units.some((x) => x.id !== u.id && x.tile === t && x.army)) continue;
     const d = distance(state.map, u.tile, t);
     if (d < bestD) {
@@ -256,9 +280,12 @@ function warTarget(state: GameState, p: Player): City | null {
   let best: City | null = null;
   let bestS = Infinity;
   for (const e of p.atWarWith) {
+    // Overseas cities are targets only when we can carry the war across the sea, and cost more to reach.
+    const overseasOk = canFightOverseas(state, p, e);
     for (const c of citiesOf(state, e)) {
-      if (state.map.tiles[c.tile].area !== state.map.tiles[cap.tile].area) continue;
-      const s = distance(state.map, cap.tile, c.tile) + c.hp / 40 + c.wallHp / 40;
+      const overseas = state.map.tiles[c.tile].area !== state.map.tiles[cap.tile].area;
+      if (overseas && !overseasOk) continue;
+      const s = distance(state.map, cap.tile, c.tile) * (overseas ? 1.5 : 1) + c.hp / 40 + c.wallHp / 40;
       if (s < bestS) {
         bestS = s;
         best = c;
@@ -268,7 +295,7 @@ function warTarget(state: GameState, p: Player): City | null {
   return best;
 }
 
-function moveToward(state: GameState, u: Unit, tile: number): void {
+export function moveToward(state: GameState, u: Unit, tile: number): void {
   if (tile < 0 || tile === u.tile) return;
   applyCommand(state, { type: "moveUnit", player: u.owner, unit: u.id, to: tile });
 }
@@ -341,7 +368,7 @@ function stagingNear(state: GameState, u: Unit, tile: number): number {
     let best = -1;
     let bestD = Infinity;
     for (const t of radius(state.map, tile, r)) {
-      if (distance(state.map, t, tile) !== r || !canEnter(state, u.owner, t) || blocked.has(t)) continue;
+      if (distance(state.map, t, tile) !== r || !isLand(state.map.tiles[t]) || !canEnter(state, u.owner, t) || blocked.has(t)) continue;
       if (state.units.some((x) => x.id !== u.id && x.tile === t && x.army)) continue;
       const d = distance(state.map, u.tile, t);
       if (d < bestD && findPath(state, u.owner, u.tile, t, 1500, blocked)) {
@@ -357,7 +384,7 @@ function stagingNear(state: GameState, u: Unit, tile: number): number {
 function upgradesAndPromotions(state: GameState, p: Player): void {
   const reserve = state.balance.ai.goldReserve;
   const enemyCavalry = p.atWarWith.some((e) => armies(state, e).some((u) => isCavalryArmy(u)));
-  for (const u of armies(state, p.id)) {
+  for (const u of state.units.filter((x) => x.owner === p.id && isArmy(x))) {
     for (const promo of promotionsAvailable(state, u).slice(0, 1)) {
       const lead = UNITS[u.army!.members[0]].cls;
       const pick = promotionsAvailable(state, u).includes("pikes") && enemyCavalry ? "pikes" : lead === "infantry" ? "entrenched" : "drilled";
@@ -373,6 +400,7 @@ export function militaryAi(state: GameState, p: Player, rng: RngHolder): void {
   considerPeace(state, p);
   considerWar(state, p, rng);
   manageArmies(state, p);
+  navalAi(state, p);
   upgradesAndPromotions(state, p);
 }
 

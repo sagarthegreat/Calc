@@ -3,6 +3,7 @@ import { RESOURCES, type ResourceDef } from "./content/terrain";
 import { distance, neighbors, neighborTable, row, tilesInRadius, type GridDims } from "./hex";
 import { hashInts, random, randInt, shuffle, type RngHolder } from "./rng";
 import type { GameMap, TerrainId, Tile } from "./types";
+import { assignSeaRegions } from "./seas";
 
 /** Deterministic lattice value noise with smooth interpolation, summed over octaves. */
 function lattice(seed: number, x: number, y: number): number {
@@ -104,6 +105,7 @@ export function generateMap(b: Balance, mapSize: string, numPlayers: number, rng
       resource: null,
       improvement: null,
       pillaged: false,
+      sea: -1,
       owner: -1,
       cityId: -1,
       district: null,
@@ -201,7 +203,8 @@ export function generateMap(b: Balance, mapSize: string, numPlayers: number, rng
 
   for (const t of tiles) delete (t as Tile & { _temp?: number })._temp;
 
-  const map: GameMap = { width, height, wrapX: b.map.wrapX, tiles };
+  const map: GameMap = { width, height, wrapX: b.map.wrapX, tiles, seas: [] };
+  assignSeaRegions(map, b.naval.regionTiles);
   const starts = pickStarts(b, map, numPlayers, rng);
   placeResources(b, map, starts, numPlayers, rng);
   return { map, starts };

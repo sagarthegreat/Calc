@@ -1,5 +1,17 @@
 import "./style.css";
 import {
+  isAir,
+  isEmbarked,
+  unitDomain,
+  previewStrike,
+  rebaseTargets,
+  wingRange,
+  wingReady,
+  routePath,
+  routeOpen,
+  routeRaiders,
+  seaName,
+  type StrikeTarget,
   BUILDINGS,
   PROJECT_BY_ID,
   VICTORY_INFO,
@@ -124,7 +136,7 @@ const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;"
 const n1 = (x: number) => (Math.abs(x) >= 100 ? Math.round(x).toString() : (Math.round(x * 10) / 10).toString());
 const sign = (x: number) => (x >= 0 ? "+" : "") + n1(x);
 const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
-const SAVE_KEY = "epoch-4x-save-v4";
+const SAVE_KEY = "epoch-4x-save-v5";
 
 
 // ---------------- app state ----------------
@@ -134,6 +146,9 @@ interface Sel {
   path?: number[];
   /** Tile of a planned attack (second tap confirms). */
   attack?: number;
+  /** Air wing: planned strike on a tile (second tap confirms), or on a trade route (index). */
+  strike?: number;
+  strikeRoute?: number;
 }
 const ui = {
   game: null as GameState | null,
@@ -147,6 +162,8 @@ const ui = {
   policyDraft: null as string[] | null,
   /** Religion founding choices. */
   relPick: { religion: "", follower: "", founder: "" },
+  /** Map overlay of sea regions and who controls them. */
+  seas: false,
 };
 
 function g(): GameState {
@@ -331,6 +348,24 @@ function onTap(tile: number): void {
   const city = game.cities.find((c) => c.tile === tile);
   const selected = sel.unit !== undefined ? game.units.find((u) => u.id === sel.unit) : undefined;
 
+  // An air wing: tap a target in range to preview a strike (tap again to strike), or a base to rebase.
+  if (selected && isAir(selected.type) && tile !== selected.tile) {
+    const base = rebaseTargets(game, selected).find((x) => x.tile === tile);
+    if (base) {
+      ui.sel = { unit: selected.id, tile: selected.tile, path: [tile] };
+      render();
+      return;
+    }
+    if (sel.strike === tile) {
+      doStrike(selected.id, { kind: "tile", tile });
+      render();
+      return;
+    }
+    ui.sel = { unit: selected.id, tile: selected.tile, strike: tile };
+    render();
+    return;
+  }
+
   // An army tapping a visible enemy (or a foreign city) in range plans an attack; a second tap strikes.
   if (selected?.army && tile !== selected.tile && hasForeignTarget(tile)) {
     const d = distance(game.map, selected.tile, tile);
@@ -382,7 +417,71 @@ function render(): void {
   renderHud();
   renderSelection();
   renderPanel();
-  ui.map!.redraw(g(), ui.viewer, ui.sel);
+  const game = g();
+  const sel = ui.sel.unit !== undefined ? game.units.find((x) => x.id === ui.sel.unit) : undefined;
+  const range = sel && sel.owner === ui.viewer && isAir(sel.type) ? { tile: sel.tile, r: wingRange(sel) } : undefined;
+  ui.map!.redraw(game, ui.viewer, { ...ui.sel, attack: ui.sel.attack ?? ui.sel.strike }, { seas: ui.seas, range });
+}
+
+function doStrike(unit: number, target: StrikeTarget): void {
+  const game = g();
+  const mark = game.events[game.events.length - 1];
+  if (run({ type: "strike", player: ui.viewer, unit, target })) {
+    const from = mark ? game.events.lastIndexOf(mark) + 1 : 0;
+    const news = game.events.slice(from).filter((e) => e.player === ui.viewer).map((e) => e.text);
+    flash(news.slice(-2).join(" · ") || "Strike flown.");
+  }
+  const still = game.units.find((x) => x.id === unit);
+  ui.sel = still ? { unit, tile: still.tile } : {};
+}
+
+function strikePreviewHtml(u: Unit, target: StrikeTarget): string {
+  const game = g();
+  const pv = previewStrike(game, u, target);
+  if (!pv.ok) return `<div class="preview"><p class="warn">${esc(pv.error ?? "Cannot strike")}</p></div>`;
+  const lines = [`<p><b>Strike: ${esc(pv.label)}</b></p>`];
+  if (pv.kind === "army") lines.push(`<p>Expected damage <b class="good">${Math.round(pv.damage)}</b> (±20%), morale −${Math.round(pv.moraleLoss)}.</p>`);
+  if (pv.kind === "city") lines.push(`<p>Expected damage <b class="good">${Math.round(pv.damage)}</b> to the city, <b>${Math.round(pv.wallDamage)}</b> to walls.</p>`);
+  if (pv.kind === "luxury") lines.push(`<p>Wrecks the improvement: the luxury stops counting until it is repaired.</p>`);
+  if (pv.kind === "route") lines.push(`<p>Cuts the route this turn: no goods, gold, science or diffusion flow along it.</p>`);
+  if (pv.interceptor >= 0) {
+    const f = game.units.find((x) => x.id === pv.interceptor)!;
+    lines.push(`<p class="warn">${esc(game.players[f.owner].name)} ${esc(UNITS[f.type].name)} will intercept: you lose about <b>${Math.round(pv.interceptLoss)}</b> health${pv.escort >= 0 ? " (halved by your escort fighter)" : ""}.</p>`);
+  } else lines.push(`<p class="muted">No enemy fighter can intercept.</p>`);
+  const act = target.kind === "tile" ? `strike:${u.id}:${target.tile}` : `strike-route:${u.id}:${target.trade}`;
+  return `<div class="preview">${lines.join("")}<div class="acts"><button class="primary" data-action="${act}">Strike</button></div></div>`;
+}
+
+function wingCard(u: Unit): string {
+  const game = g();
+  const def = UNITS[u.type];
+  const carrier = u.carrier !== undefined ? game.units.find((x) => x.id === u.carrier) : undefined;
+  const city = game.cities.find((c) => c.tile === u.tile);
+  const where = carrier ? `on a carrier at sea` : city ? `in ${esc(city.name)}` : "–";
+  const ready = wingReady(game, u);
+  const acts: string[] = [];
+  const preview = ui.sel.strike !== undefined ? strikePreviewHtml(u, { kind: "tile", tile: ui.sel.strike }) : "";
+  if (ui.sel.path?.length && ui.sel.path[0] !== u.tile) {
+    const to = ui.sel.path[0];
+    const t = rebaseTargets(game, u).find((x) => x.tile === to);
+    if (t) acts.push(`<button class="primary" data-action="rebase:${u.id}:${to}:${t.carrier ?? ""}">Rebase ${t.carrier !== undefined ? "onto the carrier" : `to ${esc(game.cities.find((c) => c.tile === to)?.name ?? "")}`}</button>`);
+  }
+  acts.push(`<button data-action="automate:${u.id}" title="Each turn, strike the best target in range automatically">${u.automated ? "Stop auto-strike" : "Auto-strike"}</button>`);
+  acts.push(`<button data-action="disband:${u.id}">Disband</button>`);
+  // Trade routes of enemies within range.
+  const routes = game.trade
+    .map((t, k) => ({ t, k }))
+    .filter(({ t }) => atWar(game, ui.viewer, t.a) || atWar(game, ui.viewer, t.b))
+    .filter(({ k }) => previewStrike(game, u, { kind: "route", trade: k }).ok)
+    .map(({ t, k }) => `<button data-action="plan-route:${u.id}:${k}">Route ${esc(game.players[t.a].name)}–${esc(game.players[t.b].name)}</button>`);
+  const routePreview = ui.sel.strikeRoute !== undefined ? strikePreviewHtml(u, { kind: "route", trade: ui.sel.strikeRoute }) : "";
+  return `<h3>${esc(def.name)} <span class="muted">${where}</span></h3>
+    <div class="kv"><span>Health</span><b>${u.hp}/100</b><span>Range</span><b>${def.range} tiles</b><span>Strike</span><b>${def.ranged}</b><span>Air combat</span><b>${def.strength}</b><span>This turn</span><b class="${ready ? "good" : "muted"}">${ready ? "Ready" : "Already acted"}</b></div>
+    <p class="muted">${esc(def.tooltip)}</p>
+    ${preview}${routePreview}
+    <div class="acts">${acts.join("")}</div>
+    ${routes.length && ready ? `<p class="hint">Enemy trade routes in range:</p><div class="acts">${routes.join("")}</div>` : ""}
+    <p class="hint">Tap a target within ${def.range} tiles to preview a strike, tap again to strike. Tap one of your cities or carriers within ${def.range! * 2} tiles to rebase. Each wing acts once per turn: a strike, a rebase or standing ready to intercept.</p>`;
 }
 
 function renderHud(): void {
@@ -416,6 +515,7 @@ function renderHud(): void {
       <button data-action="open:politics">Politics${politicsAttention(p) ? ` <span class="badge">!</span>` : ""}</button>
       <button data-action="open:rivals">Rivals${g().peaceProposals.some((x) => x.to === p.id) || g().allianceProposals.some((x) => x.to === p.id) ? ` <span class="badge">!</span>` : ""}</button>
       <button data-action="open:victory">Victory${victoryThreats().length ? ` <span class="badge">!</span>` : ""}</button>
+      <button data-action="seas" class="${ui.seas ? "on" : ""}" title="Show sea regions and who controls each">Seas</button>
       <button data-action="open:log">Log</button>
       <button data-action="open:menu">Menu</button>
     </nav>
@@ -478,7 +578,8 @@ function attackPreviewHtml(u: Unit, tile: number): string {
     const peace = owner !== undefined && !atWar(game, ui.viewer, owner);
     return `<div class="preview"><p class="warn">${esc(pv.error ?? "Cannot attack")}${peace ? " — declare war in Rivals first." : ""}</p></div>`;
   }
-  const target = pv.target === "city" ? game.cities.find((c) => c.tile === tile)!.name : pv.target === "army" ? `${game.players[pv.targetOwner].name} army` : "civilians";
+  const tgt = game.units.find((x) => x.tile === tile && x.army);
+  const target = pv.target === "city" ? game.cities.find((c) => c.tile === tile)!.name : pv.target === "army" ? `${game.players[pv.targetOwner].name} ${tgt && unitDomain(tgt.type) === "sea" ? "fleet" : "army"}` : "civilians";
   if (pv.target === "civilian") {
     return `<div class="preview"><p>Capture ${esc(game.players[pv.targetOwner].name)} civilians here.</p><div class="acts"><button class="primary" data-action="attack:${u.id}:${tile}:0">Capture</button></div></div>`;
   }
@@ -512,6 +613,15 @@ function armyCard(u: Unit): string {
   if (a.encircled) status.push(`<span class="bad">Encircled: loses morale every turn, surrenders at 0</span>`);
   if (a.fortify >= 1) status.push(`<span class="good">Fortified +10% defense</span>`);
   if (a.morale <= 0) status.push(`<span class="bad">Morale 0: cannot fight</span>`);
+  if (isEmbarked(game, u)) status.push(`<span class="warn">Embarked: defends at ${game.balance.naval.embarkedStrength} and cannot attack until it lands</span>`);
+  const sea = unitDomain(u.type) === "sea";
+  if (sea || isEmbarked(game, u)) {
+    const r = game.map.tiles[u.tile].sea;
+    const ctl = r >= 0 ? game.seaControl[r] : -1;
+    status.push(`<span>${esc(seaName(game, r))}: ${ctl >= 0 ? `controlled by ${esc(game.players[ctl].name)}` : "nobody controls it"}</span>`);
+  }
+  const carried = game.units.filter((w) => w.carrier === u.id).length;
+  if (carried) status.push(`<span>Carrying ${carried} air wing${carried > 1 ? "s" : ""}</span>`);
   const acts: string[] = [];
   const preview = ui.sel.attack !== undefined ? attackPreviewHtml(u, ui.sel.attack) : "";
   if (ui.sel.path && ui.sel.tile !== u.tile) acts.push(`<button class="primary" data-action="move:${u.id}:${ui.sel.tile}">Move here (${ui.sel.path.length} tiles)</button>`);
@@ -525,7 +635,7 @@ function armyCard(u: Unit): string {
   for (const k of promotionsAvailable(game, u)) acts.push(`<button data-action="promote:${u.id}:${k}" title="${esc(PROMOTIONS[k].tooltip)}">Promote: ${esc(PROMOTIONS[k].name)}</button>`);
   acts.push(`<button data-action="disband:${u.id}">Disband</button>`);
   const vet = veteranLevel(game, u);
-  return `<h3>${esc(lead.name)} army <span class="muted">${a.members.length}/${armyCap(game, u)}</span></h3>
+  return `<h3>${esc(lead.name)} ${sea ? "fleet" : "army"} <span class="muted">${a.members.length}/${armyCap(game, u)}</span></h3>
     <div class="kv"><span>Health</span><b>${u.hp}/100</b><span>Morale</span><b title="Morale scales combat strength: 0 means the army cannot fight">${Math.round(a.morale)} (strength ×${moraleMultiplier(game, a.morale).toFixed(2)})</b><span>Moves</span><b>${n1(u.moves)}/${Math.min(...a.members.map((m) => UNITS[m].moves))}</b></div>
     ${status.length ? `<p>${status.join(" · ")}</p>` : ""}
     ${preview}
@@ -548,7 +658,7 @@ function foreignUnitCard(u: Unit): string {
   }
   const list = u.army.members.map((m) => UNITS[m].name).join(", ");
   const sel = game.units.find((x) => x.id === ui.sel.unit && x.owner === ui.viewer);
-  return `<h3 style="color:${hex(owner.color)}">${esc(owner.name)} army</h3><p>${esc(list)}${u.army.general ? " · general" : ""}</p>
+  return `<h3 style="color:${hex(owner.color)}">${esc(owner.name)} ${unitDomain(u.type) === "sea" ? "fleet" : isEmbarked(game, u) ? "army (embarked)" : "army"}</h3><p>${esc(list)}${u.army.general ? " · general" : ""}</p>
     <div class="kv"><span>Health</span><b>${u.hp}/100</b><span>Morale</span><b>${Math.round(u.army.morale)}</b><span>Relation</span><b class="${atWar(game, ui.viewer, u.owner) ? "bad" : ""}">${atWar(game, ui.viewer, u.owner) ? "At war" : "At peace"}</b></div>
     ${sel?.army ? attackPreviewHtml(sel, u.tile) : ""}${tileInfo(u.tile)}`;
 }
@@ -563,6 +673,10 @@ function tileInfo(tile: number): string {
   if (t.resource) parts.push(RESOURCES[t.resource].name + ` (${RESOURCES[t.resource].cls})`);
   if (t.improvement) parts.push(t.improvement === "district" ? DISTRICTS[t.district!]?.name ?? "District" : t.improvement);
   const owner = t.owner >= 0 ? g().players[t.owner].name : "Unclaimed";
+  if (t.sea >= 0) {
+    const ctl = g().seaControl[t.sea] ?? -1;
+    parts.push(`${seaName(g(), t.sea)} (${ctl >= 0 ? `${g().players[ctl].name} controls it` : "uncontrolled"})`);
+  }
   const yl = (["food", "production", "gold", "science", "culture", "faith"] as const).filter((k) => y[k]).map((k) => `${y[k]} ${k}`).join(", ") || "no yield";
   return `<p><b>${esc(parts.join(" · "))}</b></p><p class="muted">${esc(yl)} · ${esc(owner)}</p>`;
 }
@@ -573,6 +687,11 @@ function renderSelection(): void {
   const u = ui.sel.unit !== undefined ? game.units.find((x) => x.id === ui.sel.unit) : undefined;
   if (u && u.owner === ui.viewer && u.army) {
     el.innerHTML = armyCard(u);
+    el.hidden = false;
+    return;
+  }
+  if (u && u.owner === ui.viewer && isAir(u.type)) {
+    el.innerHTML = wingCard(u);
     el.hidden = false;
     return;
   }
@@ -687,8 +806,17 @@ function cityPanel(id: number): string {
     c.pop <= 1 && c.loyalty < game.balance.loyalty.max
       ? `<p class="warn">At 1 population this city is open to loyalty pressure: loyalty ${Math.round(c.loyalty)}/100. If it reaches 0 the city joins the neighbor pressing hardest.</p>`
       : "";
+  const blockade =
+    c.blockadedBy >= 0
+      ? `<p class="bad">Blockaded by ${esc(game.players[c.blockadedBy].name)}: its goods cannot be exported, −${game.balance.naval.blockadeAmenities} amenities and −${game.balance.naval.blockadeLoyalty} loyalty per turn. Break their control of the nearby sea to lift it.</p>`
+      : "";
+  const wingsHere = game.units.filter((w) => w.tile === c.tile && isAir(w.type) && w.carrier === undefined);
+  const wingsLine = wingsHere.length
+    ? `<p>Air wings: ${wingsHere.map((w) => `<button class="mini" data-action="select-unit:${w.id}">${esc(UNITS[w.type].name)}</button>`).join(" ")} <span class="muted">(${wingsHere.length}/${game.balance.naval.airSlotsPerCity} slots)</span></p>`
+    : "";
   return `
     <h2>${esc(c.name)} <span class="muted">pop ${c.pop}</span></h2>
+    ${blockade}${wingsLine}
     <div class="yields">
       ${(["food", "production", "gold", "science", "culture", "faith"] as const).map((k) => `<span class="y y-${k}"><b>${n1(y[k])}</b> ${k}</span>`).join("")}
     </div>
@@ -772,6 +900,7 @@ function tradePanel(): string {
             : `<button data-action="trade-propose:${q.id}" ${spareTradeCapacity(game, p.id) > 0 && !atWar ? "" : "disabled"}>Propose agreement</button>`;
       return `<div class="civ-row" style="--c:${hex(q.color)}">
         <div class="civ-head"><span class="chip"></span><b>${esc(q.name)}</b><span class="muted">goods quality ${n1(q.stats.goodsQuality)} · science ${n1(q.stats.yields.science)} · ${techCount(q)} techs</span></div>
+        ${routeLine(p.id, q.id)}
         <div class="preview">
           <span>${has ? "Now" : "If you trade"}: science <b>${sign(pv.science[0])}</b>/turn</span>
           <span>gold <b>${sign(pv.gold[0])}</b>/turn</span>
@@ -788,6 +917,22 @@ function tradePanel(): string {
   return `<h2>Trade agreements <span class="muted">${partners.length}/${cap} used</span></h2>
     <p class="explain">An agreement trades goods both ways and gives each side science scaled by the other's output. The weaker side also gets cheaper techs (diffusion). Citizens start comparing your goods with the partner's. Either side can end it at any time.</p>
     ${rows || "<p>You haven't met anyone yet. Explore with your scout.</p>"}`;
+}
+
+/** How goods travel to a partner, and whether anyone is raiding that path. */
+function routeLine(a: number, b: number): string {
+  const game = g();
+  const t = game.trade.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)) ?? { a, b, sinceTurn: game.turn };
+  const path = routePath(game, t);
+  const how =
+    path.kind === "land" ? "Overland between capitals" : path.kind === "sea" ? `By sea through ${path.regions.map((r) => seaName(game, r)).join(", ")}` : "No path an enemy can raid";
+  const live = game.trade.includes(t as never);
+  const raiders = routeRaiders(game, t, path);
+  const status: string[] = [];
+  if (live && ((t.raided && t.raided.turn === game.turn - 1) || (t.cutUntil !== undefined && t.cutUntil >= game.turn - 1))) status.push(`<b class="bad">Cut last turn</b>`);
+  if (live && !routeOpen(game, t)) status.push(`<b class="bad">Cut this turn by an air strike</b>`);
+  if (raiders.length) status.push(`<span class="warn">Raided by ${raiders.map((r) => esc(game.players[r.pid].name) + (r.privateer ? " privateers" : "")).join(", ")}: it carries nothing while they stay</span>`);
+  return `<p class="muted">${esc(how)}${status.length ? " · " + status.join(" · ") : ""}</p>`;
 }
 
 // ---------------- economy ----------------
@@ -1241,6 +1386,14 @@ function menuPanel(): string {
       <button data-action="import">Import a save</button>
       <button data-action="new-game">New game</button>
     </div>
+    <h3>War at sea and in the air</h3>
+    <ul class="rules">
+      <li>Seas are split into named regions (press Seas on the bar). Warships 1.5× stronger than anyone else's in a region control it.</li>
+      <li>An enemy at war that controls every region next to a port blockades it: no goods exports, fewer amenities, falling loyalty.</li>
+      <li>Land armies embark after Shipwright (ocean after Cartography) but defend weakly at sea, and cannot land from a region an enemy controls.</li>
+      <li>Enemy armies or warships on a trade route's path cut it. Escorts stop raiders; control stops battle fleets. Privateers raid without war but leave a grievance.</li>
+      <li>Air wings sit in a city (2 slots) or on a carrier and act once a turn: a strike in range, or standing ready to intercept.</li>
+    </ul>
     <p class="explain">The game autosaves in this browser every action. Copy a save to keep it elsewhere; import it by pasting it back or choosing a .json file.</p>
     <textarea id="save-box" rows="4" placeholder="Paste a save here, then press Load pasted save" aria-label="Save text"></textarea>
     <button data-action="load-pasted">Load pasted save</button>
@@ -1341,6 +1494,30 @@ document.addEventListener("click", (e) => {
       break;
     case "attack":
       doAttack(Number(a), Number(b), c === "1");
+      break;
+    case "strike":
+      doStrike(Number(a), { kind: "tile", tile: Number(b) });
+      break;
+    case "select-unit": {
+      const w = g().units.find((x) => x.id === Number(a));
+      if (w) ui.sel = { unit: w.id, tile: w.tile };
+      ui.panel = null;
+      break;
+    }
+    case "strike-route":
+      doStrike(Number(a), { kind: "route", trade: Number(b) });
+      break;
+    case "plan-route": {
+      const w = g().units.find((x) => x.id === Number(a));
+      ui.sel = { unit: Number(a), tile: w?.tile, strikeRoute: Number(b) };
+      break;
+    }
+    case "rebase":
+      run({ type: "rebase", player: pid, unit: Number(a), tile: Number(b), carrier: c ? Number(c) : undefined });
+      ui.sel = { unit: Number(a), tile: Number(b) };
+      break;
+    case "seas":
+      ui.seas = !ui.seas;
       break;
     case "merge":
       run({ type: "mergeArmy", player: pid, unit: Number(a), into: Number(b) });

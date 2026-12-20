@@ -20,6 +20,7 @@ export interface Summary {
   war: Record<string, number>;
   politics: Record<string, number>;
   victory: Record<string, number>;
+  naval: Record<string, number>;
   pacing: Record<string, number>;
 }
 
@@ -138,6 +139,7 @@ export function summarize(results: GameResult[]): Summary {
     war: warSummary(base),
     politics: politicsSummary(base),
     victory: victorySummary(results),
+    naval: navalSummary(base),
     pacing: {
       techsAt100: at(100),
       techsAt200: at(Math.min(200, turns)),
@@ -196,6 +198,28 @@ function victorySummary(results: GameResult[]) {
   out.refuserWinShare = n ? refWins / n : 0;
   out.sameCivBaselineWinShare = n ? baseWins / n : 0;
   return out;
+}
+
+/** Milestone 7: navies and air power (baseline arm). */
+function navalSummary(base: GameResult[]) {
+  const N = base.map((r) => r.naval).filter(Boolean);
+  const conquests = N.reduce((s, x) => s + x.conquests, 0);
+  return {
+    seaRouteShare: mean(N.map((x) => x.seaRouteShare)),
+    raidedRouteShare: mean(N.map((x) => x.raidedRouteShare)),
+    raidTurnsPerGame: mean(N.map((x) => x.raidTurns)),
+    privateerRaidTurnsPerGame: mean(N.map((x) => x.privateerRaidTurns)),
+    blockadeTurnsPerGame: mean(N.map((x) => x.blockadeTurns)),
+    peakShipsPerGame: mean(N.map((x) => x.peakShips)),
+    peakWingsPerGame: mean(N.map((x) => x.peakWings)),
+    gamesWithAirWings: N.filter((x) => x.peakWings > 0).length / Math.max(1, N.length),
+    strikesPerGame: mean(N.map((x) => x.strikes)),
+    interceptsPerGame: mean(N.map((x) => x.intercepts)),
+    wingsLostPerGame: mean(N.map((x) => x.wingsLost)),
+    controlledRegionShare: mean(N.map((x) => x.controlledShare)),
+    citiesChangedHandsPerGame: mean(N.map((x) => x.conquests)),
+    overseasShareOfCityChanges: conquests ? N.reduce((s, x) => s + x.overseasConquests, 0) / conquests : 0,
+  };
 }
 
 function politicsSummary(base: GameResult[]) {
@@ -299,6 +323,9 @@ export function renderSummary(s: Summary, label: string): string {
   L.push("");
   L.push("## 6. Victories (milestone 6)", "");
   for (const [k, v] of Object.entries(s.victory)) L.push(`- ${k}: ${f(v, 2)}`);
+  L.push("");
+  L.push("## 7. Navies and air power (milestone 7)", "");
+  for (const [k, v] of Object.entries(s.naval)) L.push(`- ${k}: ${f(v, 2)}`);
   L.push("");
   L.push("## Pacing and health", "");
   for (const [k, v] of Object.entries(s.pacing)) L.push(`- ${k}: ${f(v, 2)}`);

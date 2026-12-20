@@ -170,3 +170,4 @@ fieldset.victories { border: 1px solid var(--line); border-radius: 8px; padding:
 fieldset.victories legend { font-weight: 700; font-size: 14px; padding: 0 4px; }
 .start-card label.check { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 2px 0; font-weight: 500; }
 .start-card label.check input { width: auto; }
+.hud-nav button.on { background: #2f6f9f; color: #fff; }

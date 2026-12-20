@@ -71,6 +71,7 @@ export function foundCity(state: GameState, pid: number, tile: number): City {
     migrationPoints: 0,
     foundedTurn: state.turn,
     isOriginalCapital: isFirst,
+    blockadedBy: -1,
     hp: state.balance.combat.city.hp,
     wallHp: 0,
     lastHitTurn: -1,

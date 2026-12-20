@@ -13,6 +13,7 @@ import { FEATURES, HILLS_YIELD, IMPROVEMENTS, RESOURCES, TERRAIN } from "./conte
 import { UNITS } from "./content/units";
 import { distance, neighbors, tilesInRadius, type GridDims } from "./hex";
 import { isLand } from "./mapgen";
+import { openPartners } from "./naval";
 import { addYields, emptyYields, type City, type GameState, type ImprovementId, type Player, type Tile, type Yields } from "./types";
 
 const radiusCache = new Map<string, number[]>();
@@ -76,7 +77,7 @@ export function diffusionDiscount(state: GameState, pid: number, id: string, kin
   const tr = state.balance.trade;
   const p = state.players[pid];
   let d = 0;
-  for (const q of tradePartners(state, pid)) {
+  for (const q of openPartners(state, pid)) {
     const partner = state.players[q];
     const knows = kind === "tech" ? partner.tech.known[id] : partner.civics.known[id];
     if (!knows) continue;
@@ -90,7 +91,7 @@ export function diffusionDiscount(state: GameState, pid: number, id: string, kin
 
 /** Trade partners that know a tech or civic (the sources of a diffusion discount). */
 export function diffusionSources(state: GameState, pid: number, id: string, kind: "tech" | "civic"): number[] {
-  return tradePartners(state, pid).filter((q) => {
+  return openPartners(state, pid).filter((q) => {
     const partner = state.players[q];
     return kind === "tech" ? partner.tech.known[id] : partner.civics.known[id];
   });
@@ -282,6 +283,11 @@ export function districtAdjacency(state: GameState, i: number, def: DistrictDef)
   return Math.floor(total);
 }
 
+/** Air wings based in the city on this tile (not counting those on carriers). */
+export function airWingsAt(state: GameState, tile: number): number {
+  return state.units.filter((u) => u.tile === tile && UNITS[u.type]?.role === "air" && u.carrier === undefined).length;
+}
+
 export function canBuild(state: GameState, city: City, item: { kind: string; id: string }): boolean {
   const p = state.players[city.owner];
   if (item.kind === "unit") {
@@ -289,6 +295,8 @@ export function canBuild(state: GameState, city: City, item: { kind: string; id:
     if (!u || !knows(p, u)) return false;
     if (u.role === "messenger" || u.role === "religious") return false;
     if (u.role === "general" && generalCount(state, p.id) + queuedGenerals(state, p.id, city.id) >= maxGenerals(state, p.id)) return false;
+    if (u.domain === "sea" && !isCoastal(state, city.tile)) return false;
+    if (u.domain === "air" && airWingsAt(state, city.tile) >= state.balance.naval.airSlotsPerCity) return false;
     return true;
   }
   if (item.kind === "district") {

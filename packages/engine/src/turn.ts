@@ -1,3 +1,5 @@
+import { processNaval } from "./naval";
+import { processAirTurn } from "./air";
 import { cityStrikes, militaryMaintenance, militaryPower, processMilitaryTurn, updateConcealment } from "./combat";
 import { automateUnits } from "./automation";
 import { BUILDINGS } from "./content/buildings";
@@ -211,9 +213,13 @@ export function processWorldTurn(state: GameState): void {
   monopolyGrievances(state, ctxs);
   const n = state.players.length;
 
+  // 0. Seas: control, blockades and raids decide which routes carry anything this turn.
+  processNaval(state);
+
   // 1. City base yields.
   const bases = new Map<number, CityBase>();
   const pool = new Array(n).fill(0);
+  const exportable = new Array(n).fill(0);
   const pops = new Array(n).fill(0);
   const science = new Array(n).fill(0);
   const playerYields = state.players.map(() => emptyYields());
@@ -221,6 +227,7 @@ export function processWorldTurn(state: GameState): void {
     const base = computeCityBase(state, c, ctxs[c.owner]);
     bases.set(c.id, base);
     pool[c.owner] += base.goods;
+    if (c.blockadedBy < 0) exportable[c.owner] += base.goods;
     pops[c.owner] += c.pop;
     science[c.owner] += base.yields.science;
     const py = playerYields[c.owner];
@@ -230,7 +237,7 @@ export function processWorldTurn(state: GameState): void {
   for (const p of state.players) if (p.alive) addYields(playerYields[p.id], founderIncome(state, p.id));
 
   // 2. Goods market over trade agreements.
-  const market = runMarket(state, ctxs, pool, pops, science);
+  const market = runMarket(state, ctxs, pool, pops, science, exportable);
 
   // 3. Amenities per city, attraction.
   for (const p of state.players) {
@@ -349,6 +356,7 @@ export function processWorldTurn(state: GameState): void {
   // 8. Armies and cities at war: walled cities strike, then healing, morale, encirclement, repairs, weariness.
   cityStrikes(state);
   processMilitaryTurn(state);
+  processAirTurn(state);
 
   // 9. Stats and score.
   for (const p of state.players) {

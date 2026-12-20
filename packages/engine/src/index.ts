@@ -29,3 +29,6 @@ export * from "./content/politics";
 export * from "./victory";
 export * from "./content/projects";
 export * from "./ai-victory";
+export * from "./seas";
+export * from "./naval";
+export * from "./air";

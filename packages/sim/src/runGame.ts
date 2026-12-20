@@ -10,6 +10,10 @@ import {
   stepTurn,
   techCount,
   victoryTracks,
+  routePath,
+  capitalOf,
+  unitDomain,
+  isAir,
   type DeepPartial,
   type Balance,
   type GameState,
@@ -126,6 +130,26 @@ export interface SplitTotals {
   laggardBaseSci: number;
 }
 
+/** Milestone 7: navies and air power over one game. */
+export interface NavalResult {
+  raidTurns: number;
+  privateerRaidTurns: number;
+  blockadeTurns: number;
+  strikes: number;
+  intercepts: number;
+  wingsLost: number;
+  /** Share of trade agreement-turns that ran by sea, and that were raided or cut. */
+  seaRouteShare: number;
+  raidedRouteShare: number;
+  peakShips: number;
+  peakWings: number;
+  /** Average share of sea regions someone controls. */
+  controlledShare: number;
+  /** Cities that changed hands (conquest, cession or loyalty), and those taken by a civ whose capital is on another landmass. */
+  overseasConquests: number;
+  conquests: number;
+}
+
 export interface GameResult {
   spec: Omit<GameSpec, "balance">;
   players: PlayerResult[];
@@ -138,6 +162,7 @@ export interface GameResult {
   avgGoodsPerCitizen: number;
   avgAmenity: number;
   politics: PoliticsResult;
+  naval: NavalResult;
   /** How the game ended: a victory kind or "score", the winner, and the turn. */
   victory: { kind: string; player: number; turn: number } | null;
   turnsPlayed: number;
@@ -183,9 +208,38 @@ export function runGame(spec: GameSpec): GameResult {
   const seenWars = new Set<string>();
 
   let played = 0;
+  const nav = { routeTurns: 0, seaRouteTurns: 0, raidedTurns: 0, peakShips: 0, peakWings: 0, ctl: 0, ctlN: 0, overseas: 0, conquests: 0 };
+  const cityOwner = new Map(g.cities.map((c) => [c.id, c.owner]));
   for (let t = 0; t < spec.turns && !g.winner; t++) {
     stepTurn(g);
     played++;
+    // Naval and air (milestone 7).
+    for (const tr of g.trade) {
+      nav.routeTurns++;
+      if (routePath(g, tr).kind === "sea") nav.seaRouteTurns++;
+      if ((tr.raided && tr.raided.turn === g.turn - 1) || (tr.cutUntil !== undefined && tr.cutUntil >= g.turn - 1)) nav.raidedTurns++;
+    }
+    let shipsNow = 0;
+    let wingsNow = 0;
+    for (const u of g.units) {
+      if (u.army && unitDomain(u.type) === "sea") shipsNow += u.army.members.length;
+      else if (isAir(u.type)) wingsNow++;
+    }
+    nav.peakShips = Math.max(nav.peakShips, shipsNow);
+    nav.peakWings = Math.max(nav.peakWings, wingsNow);
+    if (g.seaControl.length) {
+      nav.ctl += g.seaControl.filter((c) => c >= 0).length / g.seaControl.length;
+      nav.ctlN++;
+    }
+    for (const c of g.cities) {
+      const before = cityOwner.get(c.id);
+      if (before !== undefined && before !== c.owner) {
+        const cap = capitalOf(g, c.owner);
+        nav.conquests++;
+        if (cap && g.map.tiles[cap.tile].area !== g.map.tiles[c.tile].area) nav.overseas++;
+      }
+      cityOwner.set(c.id, c.owner);
+    }
     const base = g.players.map((p) => p.stats.yields.science - p.stats.tradeScience);
     const netGold = new Array(n).fill(0);
     for (const tr of g.trade) {
@@ -376,6 +430,21 @@ export function runGame(spec: GameSpec): GameResult {
     avgGoodsPerCitizen: samples ? gpcSum / samples : 0,
     avgAmenity: samples ? amenSum / samples : 0,
     politics,
+    naval: {
+      raidTurns: g.players.reduce((s, p) => s + p.navalLog.raidsMade, 0),
+      privateerRaidTurns: g.players.reduce((s, p) => s + p.navalLog.privateerRaids, 0),
+      blockadeTurns: g.players.reduce((s, p) => s + p.navalLog.blockadeTurns, 0),
+      strikes: g.players.reduce((s, p) => s + p.navalLog.strikes, 0),
+      intercepts: g.players.reduce((s, p) => s + p.navalLog.intercepts, 0),
+      wingsLost: g.players.reduce((s, p) => s + p.navalLog.wingsLost, 0),
+      seaRouteShare: nav.routeTurns ? nav.seaRouteTurns / nav.routeTurns : 0,
+      raidedRouteShare: nav.routeTurns ? nav.raidedTurns / nav.routeTurns : 0,
+      peakShips: nav.peakShips,
+      peakWings: nav.peakWings,
+      controlledShare: nav.ctlN ? nav.ctl / nav.ctlN : 0,
+      overseasConquests: nav.overseas,
+      conquests: nav.conquests,
+    },
     victory: g.winner ? { kind: g.winner.kind, player: g.winner.player, turn: g.winner.turn } : null,
     turnsPlayed: played,
     ms: Date.now() - t0,

@@ -34,6 +34,17 @@ export interface Tile {
   district: string | null;
   /** Landmass / water body id from map generation. */
   area: number;
+  /** Sea region id for water tiles, -1 on land. */
+  sea: number;
+}
+
+export interface SeaRegion {
+  id: number;
+  name: string;
+  size: number;
+  /** A tile near the middle (for labels). */
+  center: number;
+  lake: boolean;
 }
 
 export interface GameMap {
@@ -41,6 +52,7 @@ export interface GameMap {
   height: number;
   wrapX: boolean;
   tiles: Tile[];
+  seas: SeaRegion[];
 }
 
 export interface Ideology {
@@ -161,6 +173,8 @@ export interface Player {
   /** AI-only knobs (also used by the simulator for experiments). */
   /** Turn each civ last turned down our trade offer (AI waits before asking again). */
   tradeRefusals: Record<string, number>;
+  /** Running naval and air counters (for the simulator and the war report). */
+  navalLog: NavalLog;
   /** Space race projects finished. */
   projects: string[];
   /** Turn the colony ship arrives (science victory), or -1. */
@@ -215,6 +229,8 @@ export interface City {
   migrationPoints: number;
   foundedTurn: number;
   isOriginalCapital: boolean;
+  /** Player blockading this port (controls a sea region next to it while at war), or -1. */
+  blockadedBy: number;
   /** City health; at 0 (with walls down) a melee army can capture it. */
   hp: number;
   wallHp: number;
@@ -228,6 +244,16 @@ export interface City {
   influence: Record<string, number>;
   /** Family the citizens currently prefer (highest counter). */
   preferred: string;
+}
+
+export interface NavalLog {
+  raidsMade: number;
+  raidsSuffered: number;
+  privateerRaids: number;
+  blockadeTurns: number;
+  strikes: number;
+  intercepts: number;
+  wingsLost: number;
 }
 
 export interface Unit {
@@ -250,6 +276,10 @@ export interface Unit {
   spreadTurn?: number;
   /** City a messenger or preacher is travelling to; it spreads there automatically on arrival. */
   targetCity?: number;
+  /** Air wing: the carrier it is based on (else it is based in the city on its tile). */
+  carrier?: number;
+  /** Air wing: last turn it struck or intercepted. */
+  strikeTurn?: number;
 }
 
 /** An army: a few units that move and fight as one, optionally led by a general. Health is shared (Unit.hp). */
@@ -327,6 +357,10 @@ export interface TradeAgreement {
   a: number;
   b: number;
   sinceTurn: number;
+  /** Turn this route was last raided, and by whom (route yields fall that turn). */
+  raided?: { turn: number; by: number[] };
+  /** Air strikes cut this route until this turn. */
+  cutUntil?: number;
   /** Last turn's flows, for previews and metrics: index 0 is side a, 1 is side b. */
   last?: { science: [number, number]; gold: [number, number]; goods: [number, number] };
 }
@@ -378,6 +412,8 @@ export interface GameState {
   allianceProposals: AllianceProposal[];
   events: GameEvent[];
   winner: { player: number; kind: string; turn: number } | null;
+  /** Sea region id -> controlling player, or -1 (recomputed each world turn). */
+  seaControl: number[];
   /** World wonders built: wonder id -> player who built it. */
   wonders: Record<string, number>;
 }

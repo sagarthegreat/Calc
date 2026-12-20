@@ -42,5 +42,5 @@ pnpm --filter @epoch/sim exec tsx src/sweep.ts --variants sweeps/m2-report.json 
 4. ✅ Combat: armies, generals, morale, war weariness, terrain, visibility, flanking, encirclement, conquest. Results in [`results/m4-war/summary.md`](results/m4-war/summary.md).
 5. ✅ Politics and religion: philosophy and ideology, government families and tiers, switching, policy cards, religion, messengers and preachers, influence counters, grievances, solidarity, restlessness, alliances. Results in [`docs/M5-RESULTS.md`](docs/M5-RESULTS.md).
 6. ✅ Victories: science (space race), culture (tourism), religious, domination (original capitals) and economic (market dominance), each with a progress meter against every rival; 12 world wonders; AI victory focus and counterplay. Results in [`docs/M6-RESULTS.md`](docs/M6-RESULTS.md).
-7. Naval and air.
+7. ✅ Naval and air: sea regions with fleet control, embarkation, blockades, routed trade agreements, raiders, privateers and escorts, air wings on cities and carriers with strikes, interception and fighter scouting. Results in [`docs/M7-RESULTS.md`](docs/M7-RESULTS.md).
 8. Online multiplayer.

@@ -2,6 +2,8 @@
  * Unit automation (no micromanagement): automated builders pick and improve tiles on their own.
  * Used for AI players and for human units with automation on.
  */
+import { isAir } from "./content/units";
+import { autoStrike } from "./ai-naval";
 import { addEvent } from "./cityops";
 import { IMPROVEMENTS, RESOURCES } from "./content/terrain";
 import { distance } from "./hex";
@@ -86,6 +88,11 @@ export function automateUnits(state: GameState, filter: (pid: number) => boolean
   const claimedBy = new Map<number, Set<number>>();
   for (const u of [...state.units]) {
     if (!u.automated || !filter(u.owner)) continue;
+    // Automated air wings strike the best target in range each turn.
+    if (isAir(u.type)) {
+      autoStrike(state, u);
+      continue;
+    }
     if (u.type !== "builder") continue;
     if (!claimedBy.has(u.owner)) claimedBy.set(u.owner, new Set());
     automateBuilder(state, u, claimedBy.get(u.owner)!);

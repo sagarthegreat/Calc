@@ -126,3 +126,42 @@ export function tileToPixel(d: GridDims, i: number, size: number): { x: number; 
   const w = Math.sqrt(3) * size;
   return { x: w * (c + 0.5 * (r & 1)) + w / 2, y: size * 1.5 * r + size };
 }
+
+/** Tiles on the straight line from a to b, both included (cube interpolation, the short way round on a wrapped map). */
+export function lineTiles(d: GridDims, a: number, b: number): number[] {
+  const ca = toCube(col(d, a), row(d, a));
+  const rb = row(d, b);
+  let cb = toCube(col(d, b), rb);
+  if (d.wrapX) {
+    for (const shift of [d.width, -d.width]) {
+      const alt = toCube(col(d, b) + shift, rb);
+      if (cubeDist(ca, alt) < cubeDist(ca, cb)) cb = alt;
+    }
+  }
+  const n = cubeDist(ca, cb);
+  const out: number[] = [];
+  for (let k = 0; k <= n; k++) {
+    const t = n === 0 ? 0 : k / n;
+    // Nudge off exact edges so ties round consistently.
+    let x = ca.x + (cb.x - ca.x) * t + 1e-6;
+    let y = ca.y + (cb.y - ca.y) * t + 1e-6;
+    let z = ca.z + (cb.z - ca.z) * t - 2e-6;
+    let rx = Math.round(x);
+    let ry = Math.round(y);
+    let rz = Math.round(z);
+    const dx = Math.abs(rx - x);
+    const dy = Math.abs(ry - y);
+    const dz = Math.abs(rz - z);
+    if (dx > dy && dx > dz) rx = -ry - rz;
+    else if (dy > dz) ry = -rx - rz;
+    else rz = -rx - ry;
+    void ry;
+    const r = rz;
+    let c = rx + (r - (r & 1)) / 2;
+    if (d.wrapX) c = ((c % d.width) + d.width) % d.width;
+    if (r < 0 || r >= d.height || c < 0 || c >= d.width) continue;
+    const i = idx(d, c, r);
+    if (out[out.length - 1] !== i) out.push(i);
+  }
+  return out;
+}

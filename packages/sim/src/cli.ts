@@ -58,5 +58,5 @@ writeFileSync(
     ),
   ),
 );
-writeFileSync(join(out, "games.csv"), toCsv(results.map((r) => ({ pair: r.spec.pair, seed: r.spec.seed, arm: r.spec.arm, civs: r.spec.numCivs, refuser: r.spec.refuser, victory: r.victory?.kind ?? "", winner: r.victory?.player ?? -1, victoryTurn: r.victory?.turn ?? 0, turnsPlayed: r.turnsPlayed, flips: r.flips, crossBorderMigrants: r.crossBorderMigrants, goodsCityShare: r.goodsCityShare, avgGoodsPerCitizen: r.avgGoodsPerCitizen, avgAmenity: r.avgAmenity, ms: r.ms, ...r.split }))));
+writeFileSync(join(out, "games.csv"), toCsv(results.map((r) => ({ pair: r.spec.pair, seed: r.spec.seed, arm: r.spec.arm, civs: r.spec.numCivs, refuser: r.spec.refuser, victory: r.victory?.kind ?? "", winner: r.victory?.player ?? -1, victoryTurn: r.victory?.turn ?? 0, turnsPlayed: r.turnsPlayed, ...Object.fromEntries(Object.entries(r.naval ?? {}).map(([k, v]) => [`naval_${k}`, v])), flips: r.flips, crossBorderMigrants: r.crossBorderMigrants, goodsCityShare: r.goodsCityShare, avgGoodsPerCitizen: r.avgGoodsPerCitizen, avgAmenity: r.avgAmenity, ms: r.ms, ...r.split }))));
 console.log(renderSummary(summary, label));

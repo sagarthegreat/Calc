@@ -9,7 +9,7 @@ import { emptyStats, processWorldTurn } from "./turn";
 import type { GameSettings, GameState, Player } from "./types";
 import { createUnit } from "./units";
 
-export const STATE_VERSION = 4;
+export const STATE_VERSION = 5;
 
 export interface NewGameOptions extends Partial<GameSettings> {
   seed: number;
@@ -83,6 +83,7 @@ export function createGame(opts: NewGameOptions): GameState {
       betrayals: [],
       monopolies: [],
       tradeRefusals: {},
+      navalLog: { raidsMade: 0, raidsSuffered: 0, privateerRaids: 0, blockadeTurns: 0, strikes: 0, intercepts: 0, wingsLost: 0 },
       projects: [],
       shipArrives: -1,
       lifetimeCulture: 0,
@@ -113,6 +114,7 @@ export function createGame(opts: NewGameOptions): GameState {
     events: [],
     winner: null,
     wonders: {},
+    seaControl: map.seas.map(() => -1),
   };
   for (const p of players) {
     const s = starts[p.id];
