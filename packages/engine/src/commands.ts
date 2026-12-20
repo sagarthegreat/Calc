@@ -91,11 +91,15 @@ export type Command =
   | { type: "leaveAlliance"; player: number; partner: number }
   | { type: "strike"; player: number; unit: number; target: StrikeTarget }
   | { type: "rebase"; player: number; unit: number; tile: number; carrier?: number }
-  | { type: "endTurn"; player: number };
+  | { type: "endTurn"; player: number }
+  /** Take back an ended turn while others are still playing (simultaneous turns). */
+  | { type: "cancelEndTurn"; player: number };
 
 export interface CommandResult {
   ok: boolean;
   error?: string;
+  /** For a trade proposal to an AI civ: its immediate answer. */
+  answer?: "accepted" | "declined";
 }
 
 const OK: CommandResult = { ok: true };
@@ -450,6 +454,11 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
     }
     case "endTurn": {
       p.endedTurn = true;
+      return OK;
+    }
+    case "cancelEndTurn": {
+      if (!p.isHuman) return fail("not a human player");
+      p.endedTurn = false;
       return OK;
     }
   }

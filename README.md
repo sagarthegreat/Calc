@@ -12,6 +12,15 @@ pnpm build      # writes apps/client/dist/index.html: one self-contained file yo
 
 You need Node 20+ and pnpm. The built `index.html` runs in any modern browser on Windows or macOS with no server.
 
+## Play online
+
+```bash
+pnpm build      # once: the server hands this page to players
+pnpm serve      # game server on port 8787; rooms are saved in ./saves and survive restarts
+```
+
+Open `http://localhost:8787`, set up the game and press **Host online game**. The lobby shows a five-letter code. Friends on your network open the address the server prints (for example `http://192.168.1.20:8787`) and press **Join game** with the code. Over the internet, forward the port or put the server behind any HTTPS host; the game's **Server** box takes `host:port`, `http(s)://…` or `ws(s)://…`. Everyone plays each turn at the same time. The round ends when all players have ended their turn or the optional turn timer runs out. A player who drops out can rejoin from the start screen at any time, and **Leave the game** hands their civ to the AI.
+
 **Controls.** Tap or click a unit, then tap a tile to preview the path and tap it again to move. With an army selected, tap an enemy within range to see the attack preview (both sides' strength with every modifier, expected damage, whether the city falls), then tap again or press Attack. Declare war, offer peace and propose alliances in **Rivals**. **Politics** holds your ideology, philosophy, government, policy cards and religion; buy messengers (influence) and preachers (faith) from a city screen, then pick a target city and they walk there and spread on their own. **Victory** shows every civ's progress toward the five victories (science, culture, religious, domination, economic), with one line per rival or step for your own, and warns you when a rival passes 70%. Choose which victories are on when you start a game. Drag to pan; wheel, pinch or the +/− buttons zoom. **Units** cycles units that still have moves. Several human seats in one game play hotseat.
 
 ## Layout
@@ -20,6 +29,7 @@ You need Node 20+ and pnpm. The built `index.html` runs in any modern browser on
 | --- | --- |
 | `packages/engine` | Pure, deterministic rules engine (TypeScript, no DOM). Every action is a `Command`; all randomness comes from a seeded RNG stored in the state; the state is plain JSON (save, load, replay). |
 | `packages/sim` | Headless batch runner: AI-vs-AI games across worker threads, writing CSV and a Markdown summary. |
+| `packages/server` | Online game server: one authoritative engine per room, simultaneous turns, turn timer, reconnects, saved rooms, op log for replays. Node + `ws`. |
 | `apps/client` | Vite + PixiJS hex renderer with an HTML/CSS interface. No game rules in the client. |
 | `data/balance.json` | Every tunable number. |
 | `results/` | Simulation outputs (milestone 2 report in `results/m2-economy`). |
@@ -27,7 +37,8 @@ You need Node 20+ and pnpm. The built `index.html` runs in any modern browser on
 ## Commands
 
 ```bash
-pnpm test                      # engine unit tests (Vitest)
+pnpm test                      # engine and server tests (Vitest)
+pnpm serve -- --port 9000 --data ./my-saves   # online server on another port and folder
 pnpm typecheck                 # strict TypeScript across all packages
 pnpm sim -- --pairs 250 --turns 360   # 500 games: 250 seeds × (baseline, one civ refusing trade)
 pnpm sim -- --pairs 250 --victories off   # same, with no victory ending games early
@@ -43,4 +54,4 @@ pnpm --filter @epoch/sim exec tsx src/sweep.ts --variants sweeps/m2-report.json 
 5. ✅ Politics and religion: philosophy and ideology, government families and tiers, switching, policy cards, religion, messengers and preachers, influence counters, grievances, solidarity, restlessness, alliances. Results in [`docs/M5-RESULTS.md`](docs/M5-RESULTS.md).
 6. ✅ Victories: science (space race), culture (tourism), religious, domination (original capitals) and economic (market dominance), each with a progress meter against every rival; 12 world wonders; AI victory focus and counterplay. Results in [`docs/M6-RESULTS.md`](docs/M6-RESULTS.md).
 7. ✅ Naval and air: sea regions with fleet control, embarkation, blockades, routed trade agreements, raiders, privateers and escorts, air wings on cities and carriers with strikes, interception and fighter scouting. Results in [`docs/M7-RESULTS.md`](docs/M7-RESULTS.md).
-8. Online multiplayer.
+8. ✅ Online multiplayer: a server-authoritative engine with simultaneous turns, lobby and game codes, civ picks, turn timer, chat, reconnects and saved rooms, seat handover to the AI, and an ordered op log that replays the game exactly.

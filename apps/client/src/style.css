@@ -171,3 +171,14 @@ fieldset.victories legend { font-weight: 700; font-size: 14px; padding: 0 4px; }
 .start-card label.check { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 2px 0; font-weight: 500; }
 .start-card label.check input { width: auto; }
 .hud-nav button.on { background: #2f6f9f; color: #fff; }
+
+/* Online play (milestone 8) */
+.online-h { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.start-card .code, .start-card code { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--gold); letter-spacing: 0.08em; }
+.start-card .code { font-size: 1.3em; }
+.end-turn.waiting { background: #18374d; border-color: var(--line); color: var(--muted); font-weight: 500; }
+.turn-timer { font-variant-numeric: tabular-nums; margin-right: 6px; }
+.end-turn .bad { margin-right: 6px; }
+.chat-log { max-height: 50vh; overflow: auto; margin-bottom: 10px; }
+.chat-form { display: flex; gap: 8px; }
+.chat-form input { flex: 1; background: #0d2333; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 16px; color: inherit; }

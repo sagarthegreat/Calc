@@ -230,6 +230,8 @@ Every rule below has a unit test in `packages/engine/test/naval.test.ts`. Number
 | Fighter scouting | Spec: fighters see every tile in their range and reveal hidden armies there. |
 | AI | Builds 0.25 ships per coastal city in peace and 0.6 at war (role mix 60% fleet, 25% escort, 15% raider, at most 3 escorts), plus 3 ships before an overseas war. It will only start a war overseas with at least 80% of the target's fleet power, and scores overseas targets lower (×0.6). It sends privateers against civs it holds 15+ grievance against when its posture is offensive (≥ 0.3), at most 2. It builds 0.35 wings per city in peace and 0.6 at war (half fighters, 70% for defensive civs), strikes the best target whose expected loss is under 60% of the wing, values route cuts and luxury pillage, rebases wings toward the front and pulls damaged fleets home under 40 HP. Automated human wings use the same strike choice. |
 
+**Balance findings (500 games, `docs/M7-RESULTS.md`).** Raids make the leader's lead grow in fewer games (69%, down from 82%). AI navies are thin (about 5 ships worldwide at the peak), so few sea regions are ever controlled; that is left for human play to set the pace. The economic victory was still the most common (34%), so as planned in milestone 6 the export floor was swept on the same 100 seeds (`packages/sim/sweeps/econ.json`): 8 per turn gave economic 36%, score 22%, science 18%, culture 22%; **10 per turn** gave 28 / 24 / 22 / 24%; 12 per turn gave 26 / 26 / 22 / 22% but sent more games to the turn limit (74% decided early, against 76% at 10). `victory.economic.minExportPerTurn` is now 10. At that value refusing trade pays off in exactly half the pairs, the neutral point.
+
 ### Invented names (milestone 7)
 
 | Concept | Our name |
@@ -240,3 +242,23 @@ Every rule below has a unit test in `packages/engine/test/naval.test.ts`. Number
 | Aircraft carrier | Fleet Carrier |
 | Fighter / jet fighter / bomber / jet bomber | Fighter Wing, Jet Fighter Wing, Bomber Wing, Jet Bomber Wing |
 | Sea regions | Generated two-word names (for example "Amber Reach", "Salt Straits") |
+
+## Milestone 8: online multiplayer
+
+Tests: `packages/server/test/room.test.ts` (the room with a fake clock and fake clients), `packages/server/test/server.test.ts` (real WebSockets, HTTP and a restart) and `packages/engine/test/online.test.ts` (the engine rules online play needs).
+
+| Topic | Decision |
+| --- | --- |
+| Authority | The server runs the engine for each room and is the only judge of a command. It puts every accepted command in one order and broadcasts it as an op with the resulting state hash. Clients apply the same ops with the same deterministic engine, so a turn costs a few hundred bytes, not a 600 KB state. A client whose hash differs, or that missed an op, asks for the full state (about 40 KB compressed). |
+| Hidden information | Every client holds the full state, as in lockstep games (Civ works the same way). Hiding it would mean a second, filtered state per player and server-side previews for every panel. Fog of war is enforced in the interface, not against a modified client. Logged as a known limit for play among strangers. |
+| Simultaneous turns | Milestone 8 in CLAUDE.md asks for them: everyone acts at once, and commands apply in the order the server receives them. The round ends when every human has ended their turn; then the AI civs move and the world turn runs, exactly as in single player. A player may take back an ended turn while others are still playing (Civ rule). Commands from a player who has ended their turn are refused until they take it back, so nothing slips in after "done". |
+| Who sends a command | The server sets each command's player to the sender's seat, whatever the message says, so nobody can act for another civ. |
+| Turn timer | Optional per game: none, 1, 2, 4 or 8 minutes (2 by default). When it runs out, every waiting player's turn ends. It restarts each round, and after a server restart. Clients get the time left, not a clock time, so clock differences do not matter. |
+| Dropped players | A player who disconnects keeps their seat and can rejoin with the seat token their browser stored, at any time, also after a server restart. Once every connected player has ended their turn, a disconnected player's turn ends after 30 seconds, so one dropped connection cannot stall the game. If nobody is connected, the game pauses. |
+| Leaving | **Leave the game** hands the civ to the AI for good. If that player was the last one the round waited for, it ends. |
+| Lobby | The host picks the map, civ count, human seats, victories and timer; the server gives a five-letter code (no 0/O or 1/I). Players pick a civ (unique) or random. Seats nobody took become AI when the host starts. Joining after the start is only by rejoining a seat. |
+| AI answers to trade offers | Moved from the client into the engine (`submit`): an AI civ answers a human's proposal at once with the same rule it uses against other AIs (willingness, capacity, market threat), seeded by turn and pair. Before this the client applied a simpler rule of its own, which was a game rule in the client. |
+| Chat | Plain text, 300 characters, last 50 lines kept per room and shown to players who join later. No deals are binding (spec), so chat is all the diplomacy tool players need. |
+| Persistence and replays | After every round and every seat change the server writes the room (settings, seat tokens, start options, op log, state) to `saves/CODE.json`, through a temporary file. Replaying the op log on the start options rebuilds the identical state (tested by hash), so every online game is also a replay. |
+| Transport | One port: HTTP serves the built client at `/`, and WebSocket upgrades on the same port carry the game, with permessage-deflate. Messages from clients are capped at 64 KB. |
+| Not built | Accounts, matchmaking, spectators, and a dynamic timer (Civ's timer that scales with empire size). A fixed timer is enough for a prototype and fits one tooltip sentence. |

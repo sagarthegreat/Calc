@@ -68,6 +68,13 @@ export function aiAcceptsTrade(state: GameState, p: Player, from: number, rng: R
   return random(rng) < p.ai.tradeWillingness;
 }
 
+/** An AI civ answers a trade proposal at once (used when a human proposes). Deterministic per turn and pair. */
+export function aiAnswerProposal(state: GameState, to: number, from: number): boolean {
+  const accept = aiAcceptsTrade(state, state.players[to], from, { rng: hashInts(state.settings.seed, state.turn, from, to, 91) | 0 });
+  applyCommand(state, { type: "respondTrade", player: to, from, accept });
+  return accept;
+}
+
 function respondToProposals(state: GameState, p: Player, rng: RngHolder): void {
   for (const pr of state.proposals.filter((x) => x.to === p.id)) {
     applyCommand(state, { type: "respondTrade", player: p.id, from: pr.from, accept: aiAcceptsTrade(state, p, pr.from, rng) });

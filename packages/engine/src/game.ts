@@ -1,4 +1,4 @@
-import { runAiTurn } from "./ai";
+import { aiAnswerProposal, runAiTurn } from "./ai";
 import { makeBalance, type Balance, type DeepPartial } from "./balance";
 import { applyCommand, type Command, type CommandResult } from "./commands";
 import { CIVS, CIV_BY_ID } from "./content/civs";
@@ -33,7 +33,7 @@ export function createGame(opts: NewGameOptions): GameState {
   const pool = shuffle(rng, CIVS.map((c) => c.id).filter((id) => !settings.civs.includes(id)));
   const players: Player[] = [];
   for (let i = 0; i < settings.numPlayers; i++) {
-    const civId = settings.civs[i] ?? pool.pop()!;
+    const civId = settings.civs[i] || pool.pop()!; // an empty entry means "random civ" (online lobby seats without a pick)
     const civ = CIV_BY_ID[civId];
     const jitter = () => (random(rng) - 0.5) * 0.3;
     const lean = {
@@ -140,9 +140,45 @@ export function allHumansDone(state: GameState): boolean {
  * This is the entry point for clients (hotseat and simultaneous turns alike).
  */
 export function submit(state: GameState, cmd: Command): CommandResult {
+  const p = state.players[cmd.player];
+  if (p && p.endedTurn && cmd.type !== "cancelEndTurn") return { ok: false, error: "You ended your turn. Take it back to act again." };
   const res = applyCommand(state, cmd);
-  if (res.ok && cmd.type === "endTurn" && allHumansDone(state)) finishRound(state);
+  if (!res.ok) return res;
+  // AI civs answer a trade proposal right away, inside the engine, so every client and the server agree.
+  if (cmd.type === "proposeTrade" && !state.players[cmd.to].isHuman && state.proposals.some((x) => x.from === cmd.player && x.to === cmd.to)) {
+    const accepted = aiAnswerProposal(state, cmd.to, cmd.player);
+    return { ok: true, answer: accepted ? "accepted" : "declined" };
+  }
+  if (cmd.type === "endTurn" && allHumansDone(state)) finishRound(state);
   return res;
+}
+
+/**
+ * Hand a seat to the AI or back to a human (online games: a player who leaves).
+ * If that leaves every remaining human done, the round finishes.
+ */
+export function setSeatHuman(state: GameState, pid: number, human: boolean): void {
+  const p = state.players[pid];
+  if (!p) return;
+  p.isHuman = human;
+  if (human) {
+    if (!state.settings.humans.includes(pid)) state.settings.humans.push(pid);
+  } else {
+    state.settings.humans = state.settings.humans.filter((x) => x !== pid);
+    p.endedTurn = true;
+  }
+  if (!human && !state.winner && allHumansDone(state)) finishRound(state);
+}
+
+/** 32-bit FNV-1a hash of the saved state: clients compare it with the server's to detect drift. */
+export function stateHash(state: GameState): number {
+  const s = saveGame(state);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
 }
 
 /** Run AI players, then the world turn. */

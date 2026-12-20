@@ -4,10 +4,11 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p packages/engine --noEmit && tsc -p packages/sim --noEmit && tsc -p apps/client --noEmit",
+    "typecheck": "tsc -p packages/engine --noEmit && tsc -p packages/sim --noEmit && tsc -p apps/client --noEmit && tsc -p packages/server --noEmit",
     "sim": "pnpm --filter @epoch/sim start",
     "dev": "pnpm --filter @epoch/client dev",
-    "build": "pnpm --filter @epoch/client build"
+    "build": "pnpm --filter @epoch/client build",
+    "serve": "pnpm --filter @epoch/server start"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

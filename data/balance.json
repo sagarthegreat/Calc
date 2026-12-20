@@ -275,7 +275,7 @@
       "_doc": "For every living rival, your export total into its market must beat its domestic total × threshold and also minExport + minExportPerTurn × turn (so tiny early markets cannot hand out a win).",
       "threshold": 0.75,
       "minExport": 0,
-      "minExportPerTurn": 8,
+      "minExportPerTurn": 10,
       "allianceBonus": 0.5,
       "openBordersBonus": 0.25,
       "sameFamilyBonus": 0.25

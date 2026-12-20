@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@epoch/engine": "workspace:*",
-    "pixi.js": "^8.6.6"
+    "pixi.js": "^8.6.6",
+    "@epoch/server": "workspace:*"
   },
   "devDependencies": {
     "vite": "^6.0.7",

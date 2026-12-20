@@ -1,5 +1,6 @@
 import "./style.css";
 import {
+  type CommandResult,
   isAir,
   isEmbarked,
   unitDomain,
@@ -129,6 +130,7 @@ import {
   type GovFamily,
 } from "@epoch/engine";
 import { createMap, type MapView } from "./map";
+import { defaultServerUrl, forgetSession, normalizeUrl, Online, savedSession, type LobbyMsg } from "./online";
 
 // ---------------- helpers ----------------
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -164,6 +166,8 @@ const ui = {
   relPick: { religion: "", follower: "", founder: "" },
   /** Map overlay of sea regions and who controls them. */
   seas: false,
+  /** The connection to the game server in an online game. */
+  online: null as Online | null,
 };
 
 function g(): GameState {
@@ -175,6 +179,7 @@ function me(): Player {
 
 // ---------------- start screen ----------------
 function showStart(): void {
+  const resume = savedSession();
   const hasSave = (() => {
     try {
       return !!localStorage.getItem(SAVE_KEY);
@@ -196,18 +201,35 @@ function showStart(): void {
           <label>Map <select id="ng-map"><option value="duel">Duel</option><option value="small" selected>Small</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
         </div>
         <div class="row2">
-          <label>Human players (hotseat) <select id="ng-h">${[1, 2, 3, 4].map((k) => `<option>${k}</option>`).join("")}</select></label>
+          <label>Human players <select id="ng-h">${[1, 2, 3, 4, 5, 6, 7, 8].map((k) => `<option>${k}</option>`).join("")}</select></label>
           <label>Seed <input id="ng-seed" type="number" inputmode="numeric" value="${Math.floor(Math.random() * 99999)}"></label>
         </div>
         <fieldset class="victories"><legend>Victories that can end the game</legend>
           ${(Object.keys(VICTORY_INFO) as (keyof typeof VICTORY_INFO)[]).map((k) => `<label class="check" title="${esc(VICTORY_INFO[k].tip)}"><input type="checkbox" name="ng-victory" value="${k}" checked> ${esc(VICTORY_INFO[k].name)}</label>`).join("")}
         </fieldset>
-        <button class="primary" type="submit">Start game</button>
+        <button class="primary" type="submit">Start game on this device</button>
+        <p class="civ-note">With more than one human player, players take turns on this device (hotseat).</p>
       </form>
       <div class="start-actions">
         ${hasSave ? `<button data-action="load">Continue saved game</button>` : ""}
         <button data-action="import">Import a save</button>
       </div>
+      <h2 class="online-h">Play online</h2>
+      <p class="civ-note">Everyone plays each turn at the same time. One person runs the game server (<code>pnpm serve</code>); the others open its address or enter it here.</p>
+      ${resume ? `<button class="primary" data-action="online-rejoin">Rejoin online game ${esc(resume.code)}</button>` : ""}
+      <div class="row2">
+        <label>Server <input id="ol-url" value="${esc(resume?.url ?? defaultServerUrl())}" autocomplete="off" spellcheck="false"></label>
+        <label>Your name <input id="ol-name" maxlength="24" value="${esc(storedName())}" autocomplete="nickname"></label>
+      </div>
+      <div class="row2">
+        <label>Turn timer <select id="ol-timer"><option value="0">None</option><option value="60">1 minute</option><option value="120" selected>2 minutes</option><option value="240">4 minutes</option><option value="480">8 minutes</option></select></label>
+        <label>&nbsp;<button data-action="online-host" title="Uses the civ, map, player and victory settings above; human players = online seats">Host online game</button></label>
+      </div>
+      <div class="row2">
+        <label>Game code <input id="ol-code" maxlength="5" autocomplete="off" spellcheck="false" style="text-transform:uppercase"></label>
+        <label>&nbsp;<button data-action="online-join">Join game</button></label>
+      </div>
+      <p class="civ-note" id="ol-status" role="status"></p>
     </div>`;
   $("#start").hidden = false;
   const note = () => {
@@ -235,7 +257,7 @@ function showStart(): void {
 
 async function begin(game: GameState): Promise<void> {
   ui.game = game;
-  ui.viewer = game.players.findIndex((p) => p.isHuman && p.alive && !p.endedTurn);
+  ui.viewer = ui.online ? ui.online.seat : game.players.findIndex((p) => p.isHuman && p.alive && !p.endedTurn);
   if (ui.viewer < 0) ui.viewer = 0;
   ui.sel = {};
   ui.panel = null;
@@ -245,9 +267,134 @@ async function begin(game: GameState): Promise<void> {
     ui.map = await createMap($("#map"));
     ui.map.onTap = onTap;
   }
+  $("#handoff").hidden = true;
   focusHome();
-  if (humans().length > 1) showHandoff();
+  if (humans().length > 1 && !ui.online) showHandoff();
   render();
+}
+
+// ---------------- online lobby ----------------
+function storedName(): string {
+  try {
+    return localStorage.getItem("epoch-player-name") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Connect to a server and send the first message; the lobby or the game follows. */
+function goOnline(url: string, first: import("@epoch/server/protocol").ClientMsg): void {
+  ui.online?.close(false);
+  const status = (t: string) => {
+    const el = document.querySelector<HTMLElement>("#ol-status");
+    if (el) el.textContent = t;
+  };
+  status(`Connecting to ${url}…`);
+  const o: Online = new Online(url, {
+    welcome: () => status(""),
+    lobby: (l) => {
+      if (!l.started) showLobby(l);
+      else if (ui.game && ui.panel?.kind === "menu") render();
+    },
+    state: (first) => {
+      if (first || ui.game !== o.state) {
+        void begin(o.state!);
+        if (!first) flash("Resynchronized with the server.");
+      } else render();
+    },
+    op: (by, op, before) => {
+      if (!ui.game || ui.game !== o.state) return;
+      if (g().turn !== before) {
+        ui.sel = {};
+        roundNews(ui.viewer, before);
+        if (g().winner) showWinner();
+      }
+      if (by !== ui.viewer || g().turn !== before || op.k === "seat") scheduleRender();
+    },
+    chat: (c) => {
+      if (!ui.game) return;
+      if (ui.panel?.kind === "chat") renderChatLog();
+      else {
+        if (c.seat !== ui.viewer) flash(`${c.name}: ${c.text}`);
+        renderHud();
+      }
+    },
+    error: (msg) => {
+      status(msg);
+      flash(msg);
+    },
+    status: (connected) => {
+      if (ui.game) renderHud();
+      if (!connected) flash("Lost the connection to the game server. Reconnecting…");
+    },
+  });
+  ui.online = o;
+  o.open(first);
+}
+
+/** Redraw for other players' actions, at most once a frame, without wiping a half-typed message. */
+let renderQueued = false;
+function scheduleRender(): void {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    const typing = (document.activeElement as HTMLElement | null)?.closest("#panel input, #panel textarea, #panel select");
+    if (typing) {
+      renderHud();
+      const game = g();
+      ui.map!.redraw(game, ui.viewer, { ...ui.sel, attack: ui.sel.attack ?? ui.sel.strike }, { seas: ui.seas });
+    } else render();
+  });
+}
+
+function renderChatLog(): void {
+  const log = document.querySelector<HTMLElement>("#panel .chat-log");
+  if (!log) return;
+  const tmp = document.createElement("div");
+  tmp.innerHTML = chatPanel();
+  log.innerHTML = tmp.querySelector(".chat-log")!.innerHTML;
+  log.scrollTop = log.scrollHeight;
+}
+
+function showLobby(l: LobbyMsg): void {
+  const o = ui.online!;
+  const taken = new Set(l.seats.filter((s) => s.seat !== o.seat).map((s) => s.civ));
+  const mine = l.seats[o.seat];
+  const civSelect = `<select id="lobby-civ" aria-label="Your civ"><option value="">Random civ</option>${CIVS.filter((c) => !taken.has(c.id))
+    .map((c) => `<option value="${c.id}" ${mine?.civ === c.id ? "selected" : ""}>${esc(c.name)}</option>`)
+    .join("")}</select>`;
+  const seats = l.seats
+    .map(
+      (s) =>
+        `<tr><td>Seat ${s.seat + 1}${s.seat === 0 ? " (host)" : ""}</td><td>${s.name ? esc(s.name) : "<span class='muted'>open: AI if nobody joins</span>"}</td><td>${s.seat === o.seat ? civSelect : s.civ ? esc(CIV_BY_ID[s.civ]?.name ?? s.civ) : "Random"}</td><td>${s.name ? (s.connected ? "here" : "away") : ""}</td></tr>`,
+    )
+    .join("");
+  $("#game").hidden = true;
+  $("#start").hidden = false;
+  $("#start").innerHTML = `
+    <div class="start-card">
+      <h1>Game ${esc(l.code)}</h1>
+      <p class="lede">Share the code <b class="code">${esc(l.code)}</b> and the server address <code>${esc(o.url.replace(/^ws/, "http"))}</code>. Friends open that address (or this page) and join with the code.</p>
+      <p class="civ-note">${l.numPlayers} civs: ${l.humanSeats} human seats, the rest AI. ${l.turnSeconds ? `Turn timer: ${l.turnSeconds} seconds.` : "No turn timer."}</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>Seat</th><th>Player</th><th>Civ</th><th></th></tr></thead><tbody>${seats}</tbody></table></div>
+      <div class="start-actions">
+        ${o.host ? `<button class="primary" data-action="lobby-start">Start the game</button>` : `<p class="muted">Waiting for the host to start…</p>`}
+        <button data-action="lobby-leave">Leave</button>
+      </div>
+    </div>`;
+  $("#lobby-civ").addEventListener("change", (e) => o.send({ t: "pick", civ: (e.target as HTMLSelectElement).value }));
+}
+
+function leaveOnline(handToAi: boolean): void {
+  ui.online?.close(handToAi);
+  ui.online = null;
+  ui.game = null;
+  ui.panel = null;
+  forgetSession();
+  $("#game").hidden = true;
+  $("#handoff").hidden = true;
+  showStart();
 }
 
 function humans(): Player[] {
@@ -263,9 +410,22 @@ function focusHome(): void {
 }
 
 // ---------------- commands ----------------
-function run(cmd: Command): boolean {
+/**
+ * Apply a command. Locally it runs at once and returns whether it worked. Online it goes to the
+ * server and returns false; `then` runs (and the screen redraws) once the server has accepted it.
+ */
+function run(cmd: Command, then?: (res: CommandResult) => void): boolean {
+  if (ui.online) {
+    ui.online.command(cmd, (res) => {
+      if (!res.ok) flash(res.error ?? "Not allowed");
+      else then?.(res);
+      render();
+    });
+    return false;
+  }
   const res = submit(g(), cmd);
   if (!res.ok) flash(res.error ?? "Not allowed");
+  else then?.(res);
   autosave();
   return res.ok;
 }
@@ -280,6 +440,7 @@ function flash(msg: string): void {
 }
 
 function autosave(): void {
+  if (ui.online) return; // the server keeps online games
   try {
     localStorage.setItem(SAVE_KEY, saveGame(g()));
   } catch {
@@ -288,17 +449,15 @@ function autosave(): void {
 }
 
 function endTurn(): void {
+  if (ui.online) {
+    run({ type: me().endedTurn ? "cancelEndTurn" : "endTurn", player: ui.viewer });
+    return;
+  }
   const before = g().turn;
   const viewer = ui.viewer;
   run({ type: "endTurn", player: ui.viewer });
-  if (g().turn !== before) {
-    // Tell the player what others did to them during the round.
-    const important = g().events.filter(
-      (e) => e.player === viewer && e.turn === before && ["war", "peace", "battle", "combat", "conquest", "flip", "eliminated", "alliance", "influence", "religion", "grievance", "politics", "wonder", "space", "victory"].includes(e.kind) && !/^(Your army|You )/.test(e.text),
-    );
-    if (important.length) flash(important.slice(-2).map((e) => e.text).join(" · ") + (important.length > 2 ? ` (+${important.length - 2} more in Log)` : ""));
-  }
   ui.sel = {};
+  roundNews(viewer, before);
   const next = humans().find((p) => !p.endedTurn);
   if (g().turn !== before) {
     ui.viewer = humans()[0]?.id ?? 0;
@@ -310,6 +469,15 @@ function endTurn(): void {
   }
   if (g().winner) showWinner();
   render();
+}
+
+/** After a round: tell the player what others did to them during it. */
+function roundNews(viewer: number, before: number): void {
+  if (g().turn === before) return;
+  const important = g().events.filter(
+    (e) => e.player === viewer && e.turn === before && ["war", "peace", "battle", "combat", "conquest", "flip", "eliminated", "alliance", "influence", "religion", "grievance", "politics", "wonder", "space", "victory"].includes(e.kind) && !/^(Your army|You )/.test(e.text),
+  );
+  if (important.length) flash(important.slice(-2).map((e) => e.text).join(" · ") + (important.length > 2 ? ` (+${important.length - 2} more in Log)` : ""));
 }
 
 function focusHomeIfIdle(): void {
@@ -330,7 +498,7 @@ function victoryName(kind: string): string {
 function showWinner(): void {
   const w = g().winner!;
   const p = g().players[w.player];
-  const mine = humans().some((h) => h.id === w.player);
+  const mine = ui.online ? w.player === ui.viewer : humans().some((h) => h.id === w.player);
   const how =
     w.kind === "score"
       ? `It had the highest score when the turn limit passed.`
@@ -425,14 +593,13 @@ function render(): void {
 
 function doStrike(unit: number, target: StrikeTarget): void {
   const game = g();
-  const mark = game.events[game.events.length - 1];
-  if (run({ type: "strike", player: ui.viewer, unit, target })) {
-    const from = mark ? game.events.lastIndexOf(mark) + 1 : 0;
-    const news = game.events.slice(from).filter((e) => e.player === ui.viewer).map((e) => e.text);
+  const mark = game.events.length;
+  run({ type: "strike", player: ui.viewer, unit, target }, () => {
+    const news = g().events.slice(mark).filter((e) => e.player === ui.viewer).map((e) => e.text);
     flash(news.slice(-2).join(" · ") || "Strike flown.");
-  }
-  const still = game.units.find((x) => x.id === unit);
-  ui.sel = still ? { unit, tile: still.tile } : {};
+    const still = g().units.find((x) => x.id === unit);
+    ui.sel = still ? { unit, tile: still.tile } : {};
+  });
 }
 
 function strikePreviewHtml(u: Unit, target: StrikeTarget): string {
@@ -517,11 +684,28 @@ function renderHud(): void {
       <button data-action="open:victory">Victory${victoryThreats().length ? ` <span class="badge">!</span>` : ""}</button>
       <button data-action="seas" class="${ui.seas ? "on" : ""}" title="Show sea regions and who controls each">Seas</button>
       <button data-action="open:log">Log</button>
+      ${ui.online ? `<button data-action="open:chat">Chat${ui.online.unread ? ` <span class="badge">${ui.online.unread}</span>` : ""}</button>` : ""}
       <button data-action="open:menu">Menu</button>
     </nav>
-    <button class="end-turn primary" data-action="end-turn">End turn</button>`;
+    ${ui.online ? onlineEndTurn(p) : `<button class="end-turn primary" data-action="end-turn">End turn</button>`}`;
   // Panels sit below the HUD, however many rows it wraps to.
   document.documentElement.style.setProperty("--hud-h", `${$("#hud").offsetHeight}px`);
+}
+
+/** Online end-turn button: who we are waiting for, the timer, and taking an ended turn back. */
+function onlineEndTurn(p: Player): string {
+  const o = ui.online!;
+  const waiting = g().players.filter((q) => q.alive && q.isHuman && !q.endedTurn && q.id !== p.id);
+  const left = o.secondsLeft();
+  const timer = left === null ? "" : `<span id="turn-timer" class="turn-timer ${left <= 15 ? "bad" : ""}">${fmtClock(left)}</span>`;
+  const net = o.connected ? "" : `<span class="bad" title="Trying to reconnect to the game server">Offline</span>`;
+  if (p.endedTurn)
+    return `<button class="end-turn waiting" data-action="end-turn" title="Take your turn back to keep playing">${net}${timer}Waiting for ${waiting.length ? esc(waiting.map((q) => q.name).join(", ")) : "the world"} · Undo</button>`;
+  return `<button class="end-turn primary" data-action="end-turn" title="${waiting.length ? `Still playing: ${esc(waiting.map((q) => q.name).join(", "))}` : "Everyone else is done"}">${net}${timer}End turn${waiting.length ? "" : " (last)"}</button>`;
+}
+
+function fmtClock(sec: number): string {
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} `;
 }
 
 /** Own units that still have moves, are not automated and have no standing move order. */
@@ -548,14 +732,14 @@ function doAttack(unit: number, tile: number, raze: boolean): void {
     flash(`You are at peace with ${game.players[owner].name}. Declare war in Rivals first.`);
     return;
   }
-  const mark = game.events[game.events.length - 1];
-  if (run({ type: "attack", player: ui.viewer, unit, tile, raze })) {
-    const from = mark ? game.events.lastIndexOf(mark) + 1 : 0;
-    const news = game.events.slice(from).filter((e) => e.player === ui.viewer).map((e) => e.text);
+  const mark = game.events.length;
+  if (u) ui.sel = { unit, tile: u.tile };
+  run({ type: "attack", player: ui.viewer, unit, tile, raze }, () => {
+    const news = g().events.slice(mark).filter((e) => e.player === ui.viewer).map((e) => e.text);
     flash(news.slice(-2).join(" · ") || "Attacked.");
-    const still = game.units.find((x) => x.id === unit);
+    const still = g().units.find((x) => x.id === unit);
     ui.sel = still ? { unit, tile: still.tile } : {};
-  } else if (u) ui.sel = { unit, tile: u.tile };
+  });
 }
 
 function pct(x: number): string {
@@ -755,6 +939,7 @@ function renderPanel(): void {
   else if (k === "victory") html = victoryPanel();
   else if (k === "log") html = logPanel();
   else if (k === "menu") html = menuPanel();
+  else if (k === "chat") html = chatPanel();
   el.innerHTML = `<button class="close" data-action="close" aria-label="Close">×</button>${html}`;
   el.hidden = false;
 }
@@ -1378,7 +1563,40 @@ function logPanel(): string {
   return `<h2>Log</h2>${ev.map((e) => `<p class="log"><span class="muted">T${e.turn}</span> ${esc(e.text)}</p>`).join("") || "<p class='muted'>Nothing yet.</p>"}`;
 }
 
+function chatPanel(): string {
+  const o = ui.online!;
+  o.unread = 0;
+  const lines = o.chat
+    .slice(-60)
+    .map((c) => `<p class="log"><b style="color:${hex(g().players[c.seat]?.color ?? 0xffffff)}">${esc(c.name)}</b> <span class="muted">(${esc(g().players[c.seat]?.name ?? "")})</span> ${esc(c.text)}</p>`)
+    .join("");
+  return `<h2>Chat</h2>
+    <p class="explain">Talk to the other players. Nothing said here binds anyone.</p>
+    <div class="chat-log">${lines || "<p class='muted'>No messages yet.</p>"}</div>
+    <form id="chat-form" class="chat-form"><input id="chat-text" maxlength="300" autocomplete="off" placeholder="Message everyone" aria-label="Message"><button class="primary" type="submit">Send</button></form>`;
+}
+
+function onlineMenu(): string {
+  const o = ui.online!;
+  const l = o.lobby;
+  const rows = (l?.seats ?? [])
+    .map((s) => {
+      const q = g().players[s.seat];
+      const state = s.ai ? "AI now" : !s.connected ? "away" : q?.endedTurn ? "turn ended" : "playing";
+      return `<tr style="--c:${hex(q?.color ?? 0)}"><td><span class="chip"></span>${esc(q?.name ?? "")}</td><td>${esc(s.name || "(empty: AI)")}</td><td>${state}</td></tr>`;
+    })
+    .join("");
+  return `<h3>Online game ${esc(o.code)}</h3>
+    <p class="explain">Everyone plays the turn at the same time. The round ends when every player has ended their turn${l?.turnSeconds ? ` or the ${l.turnSeconds}-second timer runs out` : ""}. A player who drops out is waited for 30 seconds once everyone else is done.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>Civ</th><th>Player</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="acts col"><button data-action="online-leave" title="Your civ is handed to the AI for the rest of the game">Leave the game (AI takes over)</button></div>`;
+}
+
 function menuPanel(): string {
+  if (ui.online)
+    return `<h2>Menu</h2>${onlineMenu()}
+    <div class="acts col"><button data-action="export">Copy save to clipboard</button></div>
+    <textarea id="save-box" rows="2" hidden aria-label="Save text"></textarea>`;
   return `<h2>Menu</h2>
     <div class="acts col">
       <button data-action="save">Save now</button>
@@ -1440,15 +1658,12 @@ document.addEventListener("click", (e) => {
       run({ type: "setGovernment", player: pid, government: a });
       break;
     case "trade-propose":
-      if (run({ type: "proposeTrade", player: pid, to: Number(a) })) {
+      run({ type: "proposeTrade", player: pid, to: Number(a) }, (res) => {
+        // AI civs answer at once (decided by the engine).
         const q = g().players[Number(a)];
-        if (!q.isHuman) {
-          // AI partners answer right away.
-          const ok = !q.ai.refuseTrade && spareTradeCapacity(g(), q.id) > 0;
-          submit(g(), { type: "respondTrade", player: q.id, from: pid, accept: ok });
-          flash(ok ? `${q.name} accepted.` : `${q.name} declined.`);
-        }
-      }
+        if (res.answer) flash(`${q.name} ${res.answer}.`);
+        else flash(`Proposal sent to ${q.name}.`);
+      });
       break;
     case "trade-accept":
       run({ type: "respondTrade", player: pid, from: Number(a), accept: true });
@@ -1473,11 +1688,12 @@ document.addEventListener("click", (e) => {
       break;
     case "found": {
       const u = g().units.find((x) => x.id === Number(a));
-      if (u && run({ type: "foundCity", player: pid, unit: u.id })) {
-        const city = g().cities.find((x) => x.tile === u.tile);
-        ui.sel = { tile: u.tile };
-        if (city) openPanel("city", city.id);
-      }
+      if (u)
+        run({ type: "foundCity", player: pid, unit: u.id }, () => {
+          const city = g().cities.find((x) => x.tile === u.tile);
+          ui.sel = { tile: u.tile };
+          if (city) ui.panel = { kind: "city", id: city.id };
+        });
       break;
     }
     case "improve":
@@ -1570,7 +1786,7 @@ document.addEventListener("click", (e) => {
       ui.policyDraft = null;
       break;
     case "policy-apply":
-      if (run({ type: "setPolicies", player: pid, policies: ui.policyDraft ?? me().policies })) ui.policyDraft = null;
+      run({ type: "setPolicies", player: pid, policies: ui.policyDraft ?? me().policies }, () => (ui.policyDraft = null));
       break;
     case "relpick":
       (ui.relPick as Record<string, string>)[a] = b;
@@ -1581,14 +1797,14 @@ document.addEventListener("click", (e) => {
     case "buy-messenger":
     case "buy-preacher": {
       const unit = act === "buy-messenger" ? "messenger" : "preacher";
-      if (run({ type: "buyInfluenceUnit", player: pid, city: Number(a), unit })) {
+      run({ type: "buyInfluenceUnit", player: pid, city: Number(a), unit }, () => {
         const c = g().cities.find((x) => x.id === Number(a))!;
         const u = [...g().units].reverse().find((x) => x.owner === pid && x.type === unit && x.tile === c.tile);
         if (u) {
           ui.sel = { unit: u.id, tile: u.tile };
           ui.panel = null;
         }
-      }
+      });
       break;
     }
     case "send":
@@ -1657,7 +1873,10 @@ document.addEventListener("click", (e) => {
         () => flash("Save copied to the clipboard."),
         () => {
           const box = $<HTMLTextAreaElement>("#save-box");
-          if (box) box.value = saveGame(g());
+          if (box) {
+            box.hidden = false;
+            box.value = saveGame(g());
+          }
           flash("Copy blocked: the save is in the box below.");
         },
       );
@@ -1688,12 +1907,82 @@ document.addEventListener("click", (e) => {
       }
       return;
     case "new-game":
+      if (ui.online) return leaveOnline(false);
       $("#game").hidden = true;
       showStart();
+      return;
+    case "online-host":
+    case "online-join": {
+      const url = normalizeUrl($<HTMLInputElement>("#ol-url").value || defaultServerUrl());
+      const name = $<HTMLInputElement>("#ol-name").value.trim();
+      try {
+        localStorage.setItem("epoch-player-name", name);
+      } catch {
+        /* storage may be unavailable */
+      }
+      if (act === "online-join") {
+        const code = $<HTMLInputElement>("#ol-code").value.trim().toUpperCase();
+        if (code.length !== 5) {
+          $("#ol-status").textContent = "Enter the 5-letter game code.";
+          return;
+        }
+        goOnline(url, { t: "join", code, name });
+        return;
+      }
+      const n = Number($<HTMLSelectElement>("#ng-n").value);
+      goOnline(url, {
+        t: "create",
+        name,
+        civ: $<HTMLSelectElement>("#ng-civ").value,
+        game: {
+          seed: Number($<HTMLInputElement>("#ng-seed").value) || 1,
+          mapSize: $<HTMLSelectElement>("#ng-map").value,
+          numPlayers: n,
+          humanSeats: Math.max(2, Math.min(n, Number($<HTMLSelectElement>("#ng-h").value))),
+          victories: [...document.querySelectorAll<HTMLInputElement>('input[name="ng-victory"]:checked')].map((x) => x.value),
+          turnSeconds: Number($<HTMLSelectElement>("#ol-timer").value),
+        },
+      });
+      return;
+    }
+    case "online-rejoin": {
+      const s = savedSession();
+      if (s) goOnline(s.url, { t: "rejoin", code: s.code, token: s.token });
+      return;
+    }
+    case "lobby-start":
+      ui.online?.send({ t: "start" });
+      return;
+    case "lobby-leave":
+      leaveOnline(false);
+      return;
+    case "online-leave":
+      if (confirm("Leave this game? Your civ is handed to the AI for the rest of the game.")) leaveOnline(true);
       return;
   }
   render();
 });
+
+document.addEventListener("submit", (e) => {
+  const f = e.target as HTMLElement;
+  if (f.id !== "chat-form") return;
+  e.preventDefault();
+  const input = $<HTMLInputElement>("#chat-text");
+  const text = input.value.trim();
+  if (text) ui.online?.send({ t: "chat", text });
+  input.value = "";
+  input.focus();
+});
+
+// The turn timer counts down between server messages.
+setInterval(() => {
+  const el = document.querySelector<HTMLElement>("#turn-timer");
+  const left = ui.online?.secondsLeft();
+  if (el && left !== null && left !== undefined) {
+    el.textContent = fmtClock(left);
+    el.classList.toggle("bad", left <= 15);
+  }
+}, 1000);
 
 document.addEventListener("input", (e) => {
   const t = e.target as HTMLInputElement;
@@ -1721,6 +2010,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 function tryLoad(text: string): void {
+  if (ui.online) {
+    ui.online.close(false);
+    ui.online = null;
+  }
   try {
     const game = loadGame(text.trim());
     void begin(game);
