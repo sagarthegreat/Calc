@@ -169,6 +169,26 @@ describe("simultaneous turns on the server", () => {
     expect(room.state!.turn).toBe(2);
   });
 
+  it("after the start, joining with the same name takes back a disconnected seat", () => {
+    const { room, a, b } = setup(2);
+    room.join(a, "Ana");
+    room.join(b, "Ben");
+    room.begin(0);
+    expect(room.join(new Client(), "ben")).toMatchObject({ ok: false });
+    room.detach(b);
+    expect(room.join(new Client(), "Cy")).toMatchObject({ ok: false });
+    const b2 = new Client();
+    expect(room.join(b2, " BEN ")).toMatchObject({ ok: true, seat: 1 });
+    expect(b2.state).not.toBeNull();
+  });
+
+  it("names are unique within a game", () => {
+    const { room, a, b } = setup(2);
+    room.join(a, "Ana");
+    room.join(b, "ana");
+    expect(a.last("lobby")?.seats.map((s) => s.name)).toEqual(["Ana", "ana 2"]);
+  });
+
   it("leaving hands the seat to the AI for good", () => {
     const { room, a, b } = setup(2);
     room.join(a, "Ana");

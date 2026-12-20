@@ -19,7 +19,16 @@ pnpm build      # once: the server hands this page to players
 pnpm serve      # game server on port 8787; rooms are saved in ./saves and survive restarts
 ```
 
-Open `http://localhost:8787`, set up the game and press **Host online game**. The lobby shows a five-letter code. Friends on your network open the address the server prints (for example `http://192.168.1.20:8787`) and press **Join game** with the code. Over the internet, forward the port or put the server behind any HTTPS host; the game's **Server** box takes `host:port`, `http(s)://…` or `ws(s)://…`. Everyone plays each turn at the same time. The round ends when all players have ended their turn or the optional turn timer runs out. A player who drops out can rejoin from the start screen at any time, and **Leave the game** hands their civ to the AI.
+Open `http://localhost:8787`, set up the game and press **Host online game**. The lobby shows a five-letter code. Friends on your network open the address the server prints (for example `http://192.168.1.20:8787`) and press **Join game** with the code. Over the internet, forward the port or put the server behind any HTTPS host; the game's **Server** box takes `host:port`, `http(s)://…` or `ws(s)://…`. Everyone plays each turn at the same time. The round ends when all players have ended their turn or the optional turn timer runs out. A player who drops out can rejoin from the start screen at any time, or join again with the game code and the same name; **Leave the game** hands their civ to the AI.
+
+### Playing with a friend somewhere else
+
+Only the host needs the code; the friend only needs a browser.
+
+1. Host: install [Node.js](https://nodejs.org) 20 or newer, then `npm install -g pnpm`, clone this repository, and run `pnpm install`, `pnpm build`, `pnpm serve`.
+2. Make the server reachable. The simplest way is a free Cloudflare quick tunnel (no account): install `cloudflared` and run `cloudflared tunnel --url http://localhost:8787`. It prints an `https://….trycloudflare.com` address. Alternatives: [Tailscale](https://tailscale.com) on both computers, or forwarding port 8787 on the host's router.
+3. Both open that address. The host presses **Host online game** (pick a 4- or 8-minute timer, or none, since late turns take longer), the friend enters the code and presses **Join game**.
+4. Stopping for the night: games are saved on the host's computer. Next time run `pnpm serve` (and the tunnel, which gives a new address), open it, and both **Join game** with the same code and the same names to take your seats back.
 
 **Controls.** Tap or click a unit, then tap a tile to preview the path and tap it again to move. With an army selected, tap an enemy within range to see the attack preview (both sides' strength with every modifier, expected damage, whether the city falls), then tap again or press Attack. Declare war, offer peace and propose alliances in **Rivals**. **Politics** holds your ideology, philosophy, government, policy cards and religion; buy messengers (influence) and preachers (faith) from a city screen, then pick a target city and they walk there and spread on their own. **Victory** shows every civ's progress toward the five victories (science, culture, religious, domination, economic), with one line per rival or step for your own, and warns you when a rival passes 70%. Choose which victories are on when you start a game. Drag to pan; wheel, pinch or the +/− buttons zoom. **Units** cycles units that still have moves. Several human seats in one game play hotseat.
 

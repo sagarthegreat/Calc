@@ -130,7 +130,7 @@ import {
   type GovFamily,
 } from "@epoch/engine";
 import { createMap, type MapView } from "./map";
-import { defaultServerUrl, forgetSession, normalizeUrl, Online, savedSession, type LobbyMsg } from "./online";
+import { defaultServerUrl, forgetSession, normalizeUrl, Online, savedSession, servedByGameServer, type LobbyMsg } from "./online";
 
 // ---------------- helpers ----------------
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -218,7 +218,7 @@ function showStart(): void {
       <p class="civ-note">Everyone plays each turn at the same time. One person runs the game server (<code>pnpm serve</code>); the others open its address or enter it here.</p>
       ${resume ? `<button class="primary" data-action="online-rejoin">Rejoin online game ${esc(resume.code)}</button>` : ""}
       <div class="row2">
-        <label>Server <input id="ol-url" value="${esc(resume?.url ?? defaultServerUrl())}" autocomplete="off" spellcheck="false"></label>
+        <label>Server <input id="ol-url" value="${esc(servedByGameServer() ? defaultServerUrl() : resume?.url ?? defaultServerUrl())}" autocomplete="off" spellcheck="false"></label>
         <label>Your name <input id="ol-name" maxlength="24" value="${esc(storedName())}" autocomplete="nickname"></label>
       </div>
       <div class="row2">
@@ -229,6 +229,7 @@ function showStart(): void {
         <label>Game code <input id="ol-code" maxlength="5" autocomplete="off" spellcheck="false" style="text-transform:uppercase"></label>
         <label>&nbsp;<button data-action="online-join">Join game</button></label>
       </div>
+      <p class="civ-note">Lost your place in a game that has started? Join with its code and the same name to take your seat back.</p>
       <p class="civ-note" id="ol-status" role="status"></p>
     </div>`;
   $("#start").hidden = false;
@@ -1946,8 +1947,9 @@ document.addEventListener("click", (e) => {
       return;
     }
     case "online-rejoin": {
+      // Use the address in the Server box: a tunnel or home address may have changed since last time.
       const s = savedSession();
-      if (s) goOnline(s.url, { t: "rejoin", code: s.code, token: s.token });
+      if (s) goOnline(normalizeUrl($<HTMLInputElement>("#ol-url").value || s.url), { t: "rejoin", code: s.code, token: s.token });
       return;
     }
     case "lobby-start":

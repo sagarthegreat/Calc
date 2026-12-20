@@ -85,11 +85,24 @@ export class Room {
 
   /** Take the first free seat (the creator gets seat 0, the host). */
   join(conn: Conn, name: string): Joined {
-    if (this.started) return { ok: false, error: "This game has already started. Rejoin with your seat's token." };
+    if (this.started) {
+      // After the start, joining with your seat's name takes the seat back if it is not connected
+      // (a new browser, device or server address has no stored seat token).
+      const want = cleanName(name, -1).toLowerCase();
+      const seat = this.seats.findIndex((s) => s.token && !s.ai && s.name.toLowerCase() === want);
+      if (seat < 0) return { ok: false, error: "This game has already started. Join with the same name you used before to take your seat back." };
+      if (this.seats[seat].conn) return { ok: false, error: "That player is connected right now." };
+      this.attach(conn, seat);
+      return { ok: true, seat, token: this.seats[seat].token };
+    }
     const seat = this.seats.findIndex((s) => !s.token);
     if (seat < 0) return { ok: false, error: "The game is full." };
     const s = this.seats[seat];
-    s.name = cleanName(name, seat);
+    // Names are unique within a game, so a name can identify a seat later.
+    let n = cleanName(name, seat);
+    const base = n;
+    for (let k = 2; this.seats.some((x, i) => i !== seat && x.token && x.name.toLowerCase() === n.toLowerCase()); k++) n = `${base} ${k}`;
+    s.name = n;
     s.token = randomBytes(16).toString("hex");
     this.attach(conn, seat);
     return { ok: true, seat, token: s.token };

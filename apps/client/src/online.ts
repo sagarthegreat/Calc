@@ -50,10 +50,13 @@ export function forgetSession(): void {
 
 /** The page's own server when it was served by one, otherwise a local server. */
 export function defaultServerUrl(): string {
-  if (location.protocol === "http:" || location.protocol === "https:") {
-    if (!/claude\.ai$|claudeusercontent\.com$/.test(location.hostname)) return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
-  }
+  if (servedByGameServer()) return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
   return "ws://localhost:8787";
+}
+
+/** True when this page came from a game server (so that server is the one to talk to). */
+export function servedByGameServer(): boolean {
+  return (location.protocol === "http:" || location.protocol === "https:") && !/claude\.ai$|claudeusercontent\.com$/.test(location.hostname);
 }
 
 /** Accept "host:port", "http://…" or "ws://…". */
