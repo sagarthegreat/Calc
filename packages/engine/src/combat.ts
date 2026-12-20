@@ -8,6 +8,7 @@
  * - Flanking: every other army of yours next to the target adds a flanking bonus, more for cavalry.
  * - Encirclement: an army with enemies or impassable ground on every side loses morale each turn and surrenders at 0.
  */
+import { betrayalOnWar, isIdeologicalWar, policyMaintenance, policyMorale, politicalMorale, type MoodLine } from "./politics";
 import { BUILDINGS } from "./content/buildings";
 import { hasAbility } from "./content/civs";
 import { UNITS, type UnitClass } from "./content/units";
@@ -37,16 +38,19 @@ export function declareWar(state: GameState, from: number, to: number): void {
   if (atWar(state, from, to)) return;
   const a = state.players[from];
   const b = state.players[to];
+  betrayalOnWar(state, from, to);
   a.atWarWith.push(to);
   b.atWarWith.push(from);
-  state.wars.push({ a: from, b: to, aggressor: from, since: state.turn, unitsLost: [0, 0], citiesLost: [0, 0] });
+  const ideological = isIdeologicalWar(state, from, to);
+  state.wars.push({ a: from, b: to, aggressor: from, since: state.turn, unitsLost: [0, 0], citiesLost: [0, 0], ideological });
+  state.allianceProposals = state.allianceProposals.filter((x) => !((x.from === from && x.to === to) || (x.from === to && x.to === from)));
   // Trade with the enemy stops and borders close.
   state.trade = state.trade.filter((t) => !((t.a === from && t.b === to) || (t.a === to && t.b === from)));
   state.proposals = state.proposals.filter((x) => !((x.from === from && x.to === to) || (x.from === to && x.to === from)));
   a.openBordersTo = a.openBordersTo.filter((x) => x !== to);
   b.openBordersTo = b.openBordersTo.filter((x) => x !== from);
   a.stats.warsDeclared++;
-  addEvent(state, from, "war", `You declared war on ${b.name}`);
+  addEvent(state, from, "war", `You declared war on ${b.name}${ideological ? " (an ideological war: +morale)" : ""}`);
   addEvent(state, to, "war", `${a.name} declared war on you`);
   for (const p of state.players) if (p.alive && p.id !== from && p.id !== to && p.met.includes(from)) addEvent(state, p.id, "war", `${a.name} declared war on ${b.name}`);
 }
@@ -268,7 +272,7 @@ export function militaryMaintenance(state: GameState, pid: number): number {
   }
   costs.sort((a, b) => a - b);
   const paid = costs.slice(c.freeMembers).reduce((s, x) => s + x, 0);
-  return paid + generals * c.maintenancePerGeneral;
+  return Math.round((paid + generals * c.maintenancePerGeneral) * policyMaintenance(state.players[pid]));
 }
 
 export function militaryPower(state: GameState, pid: number): number {
@@ -285,7 +289,7 @@ export function militaryPower(state: GameState, pid: number): number {
 export function baseMorale(state: GameState, p: Player): number {
   const bands = state.balance.mood.bands;
   const band = bands.find((b) => p.mood >= b.min) ?? bands[bands.length - 1];
-  return band.baseMorale;
+  return band.baseMorale + policyMorale(p);
 }
 
 /** Army morale to combat strength multiplier: 0 → 0, 25 → 60%, 50 → 85%, 75 → 100%, 100 → 110%. */
@@ -305,16 +309,26 @@ function isRough(state: GameState, tile: number): boolean {
   return t.hills || t.feature === "forest" || t.feature === "jungle";
 }
 
-/** Morale used in a fight: the army's morale plus the defensive-civ home bonus. */
-export function fightingMorale(state: GameState, u: Unit): number {
+/** Morale modifiers for a fight against `enemy`: the defensive-civ home bonus plus political morale. */
+export function fightMoraleMods(state: GameState, u: Unit, enemy = -1): MoodLine[] {
   const m = state.balance.combat.morale;
   const p = state.players[u.owner];
-  let morale = u.army?.morale ?? 0;
-  if (morale > 0 && posture(p) <= m.defensiveThreshold && state.map.tiles[u.tile].owner === u.owner) {
-    morale += m.defensiveHome;
-    if (isRough(state, u.tile)) morale += m.defensiveRoughHome;
+  const out: MoodLine[] = [];
+  if (posture(p) <= m.defensiveThreshold && state.map.tiles[u.tile].owner === u.owner) {
+    out.push({ label: "Defending home", amount: m.defensiveHome });
+    if (isRough(state, u.tile)) out.push({ label: "Home rough ground", amount: m.defensiveRoughHome });
   }
-  return Math.min(m.max, morale);
+  if (enemy >= 0) out.push(...politicalMorale(state, u.owner, enemy));
+  return out;
+}
+
+/** Morale used in a fight: the army's morale plus situational modifiers. An army at 0 morale stays at 0. */
+export function fightingMorale(state: GameState, u: Unit, enemy = -1): number {
+  const m = state.balance.combat.morale;
+  const morale = u.army?.morale ?? 0;
+  if (morale <= 0) return 0;
+  const extra = fightMoraleMods(state, u, enemy).reduce((s, x) => s + x.amount, 0);
+  return Math.max(0, Math.min(m.max, morale + extra));
 }
 
 function changeMorale(state: GameState, u: Unit, delta: number, enemy: number): void {
@@ -343,12 +357,14 @@ export interface Strength {
   morale: number;
   moraleMult: number;
   total: number;
+  /** Political morale modifiers included in `morale` (ideological war, grievances, solidarity, allies, betrayal). */
+  moraleMods?: MoodLine[];
 }
 
-function finish(state: GameState, base: number, mods: Modifier[], morale: number): Strength {
+function finish(state: GameState, base: number, mods: Modifier[], morale: number, moraleMods?: MoodLine[]): Strength {
   const pct = mods.reduce((s, m) => s + m.pct, 0);
   const moraleMult = moraleMultiplier(state, morale);
-  return { base, mods, morale, moraleMult, total: Math.max(0, base * (1 + pct) * moraleMult) };
+  return { base, mods, morale, moraleMult, total: Math.max(0, base * (1 + pct) * moraleMult), moraleMods };
 }
 
 function sizeBonus(state: GameState, u: Unit): number {
@@ -394,7 +410,7 @@ export function flankers(state: GameState, attacker: Unit, targetTile: number): 
   return Math.min(n, state.balance.combat.maxFlankers);
 }
 
-function defendingArmyStrength(state: GameState, d: Unit): Strength {
+function defendingArmyStrength(state: GameState, d: Unit, enemy = -1): Strength {
   const c = state.balance.combat;
   const best = bestOf(d.army!.members, () => true, "strength")!;
   const base = (UNITS[best].strength ?? 0) + sizeBonus(state, d);
@@ -405,7 +421,7 @@ function defendingArmyStrength(state: GameState, d: Unit): Strength {
   if (v) mods.push(v);
   const h = hpMod(state, d.hp);
   if (h) mods.push(h);
-  return finish(state, base, mods, fightingMorale(state, d));
+  return finish(state, base, mods, fightingMorale(state, d, enemy), enemy >= 0 ? fightMoraleMods(state, d, enemy) : undefined);
 }
 
 export function cityStrength(state: GameState, city: City): Strength {
@@ -531,14 +547,14 @@ export function previewAttack(state: GameState, u: Unit, tile: number): AttackPr
   if (v) atkMods.push(v);
   const h = hpMod(state, u.hp);
   if (h) atkMods.push(h);
-  const attacker = finish(state, base, atkMods, fightingMorale(state, u));
+  const attacker = finish(state, base, atkMods, fightingMorale(state, u, targetOwner), fightMoraleMods(state, u, targetOwner));
 
   if (target === "civilian") {
     if (mode !== "melee") return fail("civilians can only be captured in melee");
     return { ...none, ok: true, mode, target, targetOwner, attacker, capture: true };
   }
   if (target === "army") {
-    const ds = defendingArmyStrength(state, defender!);
+    const ds = defendingArmyStrength(state, defender!, u.owner);
     return {
       ...none,
       ok: true,
@@ -839,7 +855,7 @@ export function cityStrikes(state: GameState): void {
       if (!best || u.hp < best.hp) best = u;
     }
     if (!best) continue;
-    const ds = defendingArmyStrength(state, best);
+    const ds = defendingArmyStrength(state, best, city.owner);
     const dmg = Math.min(100, damage(state, cs.total, ds.total) * roll(state));
     best.army!.fought = true;
     const r = damageArmy(state, best, dmg);

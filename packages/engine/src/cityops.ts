@@ -75,6 +75,9 @@ export function foundCity(state: GameState, pid: number, tile: number): City {
     lastHitTurn: -1,
     workedTiles: [],
     last: emptyBreakdown(),
+    faiths: {},
+    influence: {},
+    preferred: "",
   };
   if (p.capitalCityId < 0) {
     city.buildings.push("palace");

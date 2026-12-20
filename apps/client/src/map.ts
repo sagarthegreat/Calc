@@ -392,7 +392,7 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
       tx.anchor.set(0.5);
       tx.position.set(ux, uy);
       units.addChild(tx);
-      if (u.automated) {
+      if (u.automated || u.targetCity !== undefined) {
         const a = new Graphics();
         a.circle(ux + 8, uy - 8, 3).fill(0x66e08a);
         units.addChild(a);
@@ -411,7 +411,19 @@ function isLight(color: number): boolean {
 
 function unitGlyph(type: string): string {
   const role = UNITS[type]?.role;
-  return role === "settler" ? "St" : role === "builder" ? "Bd" : role === "scout" ? "Sc" : role === "general" ? "Gn" : "W";
+  return role === "settler"
+    ? "St"
+    : role === "builder"
+      ? "Bd"
+      : role === "scout"
+        ? "Sc"
+        : role === "general"
+          ? "Gn"
+          : role === "messenger"
+            ? "Ms"
+            : role === "religious"
+              ? "Pr"
+              : "W";
 }
 
 const armyStyle = new TextStyle({ fontFamily: "system-ui, sans-serif", fontSize: 14, fontWeight: "800", fill: 0xffffff });

@@ -6,6 +6,7 @@ import { generalCount, maxGenerals } from "./combat";
 import { BUILDINGS, DISTRICTS, type DistrictDef } from "./content/buildings";
 import { CIV_BY_ID, hasAbility } from "./content/civs";
 import { GOVERNMENTS } from "./content/governments";
+import { POLICY_BY_ID } from "./content/politics";
 import { CIVIC_BY_ID, CIVICS, TECH_BY_ID, TECHS, TRADE_CAPACITY_CIVICS, TRADE_CAPACITY_TECHS, type ResearchDef } from "./content/research";
 import { FEATURES, HILLS_YIELD, IMPROVEMENTS, RESOURCES, TERRAIN } from "./content/terrain";
 import { UNITS } from "./content/units";
@@ -97,7 +98,24 @@ export function diffusionSources(state: GameState, pid: number, id: string, kind
 export function researchCost(state: GameState, pid: number, id: string, kind: "tech" | "civic"): number {
   const def = kind === "tech" ? TECH_BY_ID[id] : CIVIC_BY_ID[id];
   const base = researchBaseCost(state, def, kind);
-  return Math.max(1, Math.round(base * (1 - diffusionDiscount(state, pid, id, kind))));
+  let d = diffusionDiscount(state, pid, id, kind);
+  if (kind === "civic") {
+    const m = messengerDiscount(state, state.players[pid], id);
+    if (m > 0) d = Math.min(Math.max(d, state.balance.politics.civicDiscountMax), d + m);
+  }
+  return Math.max(1, Math.round(base * (1 - d)));
+}
+
+/**
+ * Messengers from a civ with a higher-tier government make the civic that unlocks that tier cheaper
+ * (the target must have seen that tier promoted in its cities).
+ */
+export function messengerDiscount(state: GameState, p: Player, civicId: string): number {
+  for (const g of Object.values(GOVERNMENTS)) {
+    if (g.civic !== civicId || g.tier <= 1) continue;
+    if ((p.tierSeen?.[g.family] ?? 0) >= g.tier) return state.balance.politics.civicDiscountFromMessengers;
+  }
+  return 0;
 }
 
 export function availableResearch(p: Player, kind: "tech" | "civic"): ResearchDef[] {
@@ -323,8 +341,11 @@ export function spareTradeCapacity(state: GameState, pid: number): number {
   return tradeCapacity(state, pid) - tradePartners(state, pid).length;
 }
 
+/** Percent yield bonus from the government and its slotted policy cards. */
 export function governmentBonus(p: Player, key: "science" | "culture" | "gold" | "production" | "faith" | "goods"): number {
-  return GOVERNMENTS[p.government]?.bonus[key] ?? 0;
+  let b = GOVERNMENTS[p.government]?.bonus[key] ?? 0;
+  for (const id of p.policies ?? []) b += POLICY_BY_ID[id]?.bonus?.[key] ?? 0;
+  return b;
 }
 
 export function moodBand(state: GameState, mood: number) {

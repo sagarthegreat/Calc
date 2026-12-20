@@ -1,17 +1,23 @@
-import { UNITS } from "./content/units";
+import { UNITS, isInfluenceUnit } from "./content/units";
 import { armyCap, armyMoves, generalName, newArmy } from "./combat";
 import { distance, neighborTable, neighbors } from "./hex";
 import { reveal, sightRange } from "./visibility";
 import { moveCost } from "./rules";
 import type { GameState, Unit } from "./types";
 
-export function canEnter(state: GameState, pid: number, tile: number): boolean {
+/**
+ * Whether a player's unit may enter a tile. Foreign land needs open borders (alliances grant them) or war.
+ * Preachers go anywhere, as religious units do in the usual 4X ruleset; messengers need open borders.
+ */
+export function canEnter(state: GameState, pid: number, tile: number, unitType?: string): boolean {
   const t = state.map.tiles[tile];
   if (moveCost(t) === Infinity) return false;
   if (t.owner >= 0 && t.owner !== pid) {
+    if (unitType && UNITS[unitType]?.role === "religious" && !state.players[pid].atWarWith.includes(t.owner)) return true;
     const owner = state.players[t.owner];
     const me = state.players[pid];
-    if (!owner.openBordersTo.includes(pid) && !me.atWarWith.includes(t.owner)) return false;
+    const allied = state.alliances.some((a) => (a.a === pid && a.b === t.owner) || (a.b === pid && a.a === t.owner));
+    if (!allied && !owner.openBordersTo.includes(pid) && !me.atWarWith.includes(t.owner)) return false;
   }
   return true;
 }
@@ -19,7 +25,7 @@ export function canEnter(state: GameState, pid: number, tile: number): boolean {
 /** Tiles a player's units cannot pass through: foreign armies and foreign units, and enemy cities. */
 export function blockedTiles(state: GameState, pid: number): Set<number> {
   const out = new Set<number>();
-  for (const u of state.units) if (u.owner !== pid) out.add(u.tile);
+  for (const u of state.units) if (u.owner !== pid && !isInfluenceUnit(u.type)) out.add(u.tile);
   for (const c of state.cities) if (c.owner !== pid && state.players[pid].atWarWith.includes(c.owner)) out.add(c.tile);
   return out;
 }
@@ -42,9 +48,17 @@ export function zocTiles(state: GameState, pid: number): Set<number> {
 }
 
 /** A* over land. Returns the path excluding the start, or null when unreachable. */
-export function findPath(state: GameState, pid: number, from: number, to: number, maxNodes = 4000, blocked?: Set<number>): number[] | null {
+export function findPath(
+  state: GameState,
+  pid: number,
+  from: number,
+  to: number,
+  maxNodes = 4000,
+  blocked?: Set<number>,
+  unitType?: string,
+): number[] | null {
   if (from === to) return [];
-  if (!canEnter(state, pid, to)) return null;
+  if (!canEnter(state, pid, to, unitType)) return null;
   const block = blocked ?? blockedTiles(state, pid);
   if (block.has(to)) return null;
   const map = state.map;
@@ -98,7 +112,7 @@ export function findPath(state: GameState, pid: number, from: number, to: number
     const gc = g.get(cur)!;
     for (let k = 0; k < 6; k++) {
       const v = nt[cur * 6 + k];
-      if (v < 0 || block.has(v) || !canEnter(state, pid, v)) continue;
+      if (v < 0 || block.has(v) || !canEnter(state, pid, v, unitType)) continue;
       const ng = gc + moveCost(map.tiles[v]);
       if (ng < (g.get(v) ?? Infinity)) {
         g.set(v, ng);
@@ -121,12 +135,13 @@ export function advanceUnit(state: GameState, u: Unit): boolean {
     return true;
   }
   if (u.army?.pinned) return false;
-  const path = findPath(state, u.owner, u.tile, u.target);
+  const influence = isInfluenceUnit(u.type);
+  const path = findPath(state, u.owner, u.tile, u.target, 4000, influence ? new Set<number>() : undefined, u.type);
   if (!path) {
     u.target = -1;
     return false;
   }
-  const zoc = zocTiles(state, u.owner);
+  const zoc = influence ? new Set<number>() : zocTiles(state, u.owner);
   const start = u.tile;
   for (const step of path) {
     if (u.moves <= 0) break;
@@ -211,7 +226,14 @@ export function createUnit(state: GameState, owner: number, type: string, tile: 
     tile,
     moves: def?.moves ?? 2,
     hp: state.balance.units.maxHp,
-    charges: type === "builder" ? state.balance.units.builderCharges : 0,
+    charges:
+      type === "builder"
+        ? state.balance.units.builderCharges
+        : type === "messenger"
+          ? state.balance.politics.messengerCharges
+          : type === "preacher"
+            ? state.balance.politics.preacherCharges
+            : 0,
     automated: type === "builder",
     target: -1,
   };

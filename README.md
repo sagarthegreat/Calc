@@ -12,7 +12,7 @@ pnpm build      # writes apps/client/dist/index.html: one self-contained file yo
 
 You need Node 20+ and pnpm. The built `index.html` runs in any modern browser on Windows or macOS with no server.
 
-**Controls.** Tap or click a unit, then tap a tile to preview the path and tap it again to move. With an army selected, tap an enemy within range to see the attack preview (both sides' strength with every modifier, expected damage, whether the city falls), then tap again or press Attack. Declare war and offer peace in **Rivals**. Drag to pan; wheel, pinch or the +/− buttons zoom. **Units** cycles units that still have moves. Several human seats in one game play hotseat.
+**Controls.** Tap or click a unit, then tap a tile to preview the path and tap it again to move. With an army selected, tap an enemy within range to see the attack preview (both sides' strength with every modifier, expected damage, whether the city falls), then tap again or press Attack. Declare war, offer peace and propose alliances in **Rivals**. **Politics** holds your ideology, philosophy, government, policy cards and religion; buy messengers (influence) and preachers (faith) from a city screen, then pick a target city and they walk there and spread on their own. Drag to pan; wheel, pinch or the +/− buttons zoom. **Units** cycles units that still have moves. Several human seats in one game play hotseat.
 
 ## Layout
 
@@ -39,7 +39,7 @@ pnpm --filter @epoch/sim exec tsx src/sweep.ts --variants sweeps/m2-report.json 
 2. ✅ Economy simulation: population, superlinear amenities, civilian goods, trade agreements, goods comparison, diffusion, migration, loyalty. Results in [`docs/M2-RESULTS.md`](docs/M2-RESULTS.md).
 3. ✅ Playable single player: map rendering, city screen, production, research, trade and economy panels with previews, basic AI, hotseat.
 4. ✅ Combat: armies, generals, morale, war weariness, terrain, visibility, flanking, encirclement, conquest. Results in [`results/m4-war/summary.md`](results/m4-war/summary.md).
-5. Politics and religion.
+5. ✅ Politics and religion: philosophy and ideology, government families and tiers, switching, policy cards, religion, messengers and preachers, influence counters, grievances, solidarity, restlessness, alliances. Results in [`docs/M5-RESULTS.md`](docs/M5-RESULTS.md).
 6. Victories with progress meters.
 7. Naval and air.
 8. Online multiplayer.

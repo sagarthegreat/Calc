@@ -9,7 +9,7 @@ import { emptyStats, processWorldTurn } from "./turn";
 import type { GameSettings, GameState, Player } from "./types";
 import { createUnit } from "./units";
 
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 export interface NewGameOptions extends Partial<GameSettings> {
   seed: number;
@@ -35,6 +35,10 @@ export function createGame(opts: NewGameOptions): GameState {
     const civId = settings.civs[i] ?? pool.pop()!;
     const civ = CIV_BY_ID[civId];
     const jitter = () => (random(rng) - 0.5) * 0.3;
+    const lean = {
+      outlook: clamp(civ.ideology.outlook + jitter(), -1, 1),
+      posture: clamp(civ.ideology.posture + jitter(), -1, 1),
+    };
     players.push({
       id: i,
       name: civ.name,
@@ -42,10 +46,8 @@ export function createGame(opts: NewGameOptions): GameState {
       color: civ.color,
       isHuman: settings.humans.includes(i),
       alive: true,
-      ideology: {
-        outlook: clamp(civ.ideology.outlook + jitter(), -1, 1),
-        posture: clamp(civ.ideology.posture + jitter(), -1, 1),
-      },
+      ideology: { ...lean },
+      lean,
       gold: balance.city.startingGold,
       faith: 0,
       tech: { current: null, progress: {}, known: {} },
@@ -67,6 +69,18 @@ export function createGame(opts: NewGameOptions): GameState {
       warWeariness: 0,
       moodEffects: [],
       generalsCommissioned: 0,
+      philosophy: null,
+      philosophyDue: -1,
+      tenets: [],
+      religion: null,
+      influence: 0,
+      grievances: {},
+      policies: [],
+      policyFree: true,
+      tierSeen: {},
+      peaceTurns: 0,
+      betrayals: [],
+      monopolies: [],
       ai: { refuseTrade: false, tradeWillingness: 0.85 + random(rng) * 0.15 },
     });
   }
@@ -87,6 +101,9 @@ export function createGame(opts: NewGameOptions): GameState {
     proposals: [],
     wars: [],
     peaceProposals: [],
+    religions: [],
+    alliances: [],
+    allianceProposals: [],
     events: [],
     winner: null,
   };
@@ -130,6 +147,7 @@ export function finishRound(state: GameState): void {
   // Proposals to humans stay pending one turn; stale ones expire.
   state.proposals = state.proposals.filter((x) => state.turn - x.turn < 2);
   state.peaceProposals = state.peaceProposals.filter((x) => state.turn - x.turn < 2);
+  state.allianceProposals = state.allianceProposals.filter((x) => state.turn - x.turn < 2);
   processWorldTurn(state);
 }
 

@@ -22,3 +22,7 @@ export * from "./visibility";
 export * from "./automation";
 export * from "./combat";
 export * from "./ai-military";
+export * from "./politics";
+export * from "./religion";
+export * from "./ai-politics";
+export * from "./content/politics";

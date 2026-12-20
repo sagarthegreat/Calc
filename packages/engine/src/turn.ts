@@ -14,8 +14,12 @@ import {
   processMigration,
   runMarket,
   type CityBase,
+  type PlayerCtx,
 } from "./economy";
 import { distance } from "./hex";
+import { addGrievance, autoSpread, processPolitics } from "./politics";
+import { founderIncome } from "./religion";
+import { RESOURCES } from "./content/terrain";
 import {
   amenityDemand,
   buildCost,
@@ -28,7 +32,7 @@ import {
   techCount,
 } from "./rules";
 import type { City, GameState, Player, PlayerStats, ResearchState } from "./types";
-import { emptyYields } from "./types";
+import { addYields, emptyYields } from "./types";
 import { advanceUnit, maxMoves } from "./units";
 
 export function emptyStats(): PlayerStats {
@@ -115,6 +119,7 @@ function applyResearch(state: GameState, p: Player, amount: number, kind: "tech"
     rs.known[id] = true;
     rs.current = null;
     if (state.balance.research.overflowKeep) rs.progress["_carry"] = (rs.progress["_carry"] ?? 0) + left;
+    if (kind === "civic") p.policyFree = true;
     const name = kind === "tech" ? TECH_BY_ID[id].name : CIVIC_BY_ID[id].name;
     addEvent(state, p.id, kind, `${kind === "tech" ? "Researched" : "Adopted"} ${name}`);
   }
@@ -175,12 +180,33 @@ function processCityProduction(state: GameState, city: City): void {
   }
 }
 
+/** A civ that held the only copy of a luxury blames whoever broke the monopoly. */
+function monopolyGrievances(state: GameState, ctxs: PlayerCtx[]): void {
+  const holders = new Map<string, number[]>();
+  for (const c of ctxs) for (const lux of c.luxuries) holders.set(lux, [...(holders.get(lux) ?? []), c.pid]);
+  for (const p of state.players) {
+    if (!p.alive) continue;
+    const now = ctxs[p.id].monopolies;
+    for (const lux of p.monopolies ?? []) {
+      if (now.includes(lux)) continue;
+      for (const q of holders.get(lux) ?? []) {
+        if (q === p.id) continue;
+        addGrievance(state, p.id, q, state.balance.politics.grievance.monopoly);
+        addEvent(state, p.id, "grievance", `${state.players[q].name} broke our monopoly on ${RESOURCES[lux]?.name ?? lux}`);
+      }
+    }
+    p.monopolies = [...now];
+  }
+}
+
 /** Process one world turn: yields, market, research, growth, production, migration, loyalty. */
 export function processWorldTurn(state: GameState): void {
   const b = state.balance;
   updateContacts(state);
+  processPolitics(state);
   for (const p of state.players) if (p.alive) p.mood = nationalMood(state, p);
   const ctxs = buildPlayerCtxs(state);
+  monopolyGrievances(state, ctxs);
   const n = state.players.length;
 
   // 1. City base yields.
@@ -198,6 +224,8 @@ export function processWorldTurn(state: GameState): void {
     const py = playerYields[c.owner];
     for (const k of Object.keys(py) as (keyof typeof py)[]) py[k] += base.yields[k];
   }
+  // Founder beliefs pay per follower city anywhere in the world.
+  for (const p of state.players) if (p.alive) addYields(playerYields[p.id], founderIncome(state, p.id));
 
   // 2. Goods market over trade agreements.
   const market = runMarket(state, ctxs, pool, pops, science);
@@ -255,6 +283,7 @@ export function processWorldTurn(state: GameState): void {
     const paid = Math.min(market.goldOwed[p.id], Math.max(0, p.gold));
     p.gold -= paid;
     p.faith += y.faith;
+    p.influence += y.culture * b.politics.cultureToInfluence;
     if (inTransition) p.governmentTransition--;
 
     const s = p.stats;
@@ -303,7 +332,10 @@ export function processWorldTurn(state: GameState): void {
     const to = state.cities.find((c) => c.id === toId)!;
     state.players[from.owner].stats.migrantsOut++;
     state.players[to.owner].stats.migrantsIn++;
-    if (from.owner !== to.owner) addEvent(state, from.owner, "emigration", `A citizen left ${from.name} for ${to.name}`, from.tile);
+    if (from.owner !== to.owner) {
+      addEvent(state, from.owner, "emigration", `A citizen left ${from.name} for ${to.name}`, from.tile);
+      addGrievance(state, from.owner, to.owner, b.politics.grievance.migrant);
+    }
   }
 
   // 7. Loyalty flips.
@@ -333,6 +365,7 @@ export function processWorldTurn(state: GameState): void {
   for (const u of state.units) u.moves = maxMoves(u);
   for (const p of state.players) p.endedTurn = !p.alive;
   for (const u of [...state.units]) if (u.target >= 0 && state.units.includes(u)) advanceUnit(state, u);
+  autoSpread(state);
   automateUnits(state, (pid) => state.players[pid].isHuman);
   updateConcealment(state);
   if (state.turn > state.settings.maxTurns && !state.winner) {

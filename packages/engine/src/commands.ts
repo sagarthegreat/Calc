@@ -31,6 +31,25 @@ import {
   upgradeTarget,
 } from "./combat";
 import { aiRespondPeace } from "./ai-military";
+import { aiRespondAlliance } from "./ai-politics";
+import { addEvent } from "./cityops";
+import { isInfluenceUnit } from "./content/units";
+import {
+  addGrievance,
+  adoptTenet,
+  breakAlliance,
+  formAlliance,
+  foundPhilosophy,
+  govFamily,
+  influenceTargetError,
+  isAllied,
+  messengerCost,
+  preferredFamily,
+  setPolicies,
+  spread,
+  trimPolicies,
+} from "./politics";
+import { foundReligion, majorityReligion, preacherCost } from "./religion";
 import { distance, neighbors } from "./hex";
 
 export type Command =
@@ -57,6 +76,17 @@ export type Command =
   | { type: "splitArmy"; player: number; unit: number; member: number }
   | { type: "upgradeArmy"; player: number; unit: number }
   | { type: "promote"; player: number; unit: number; promotion: string }
+  | { type: "foundPhilosophy"; player: number; philosophy: string }
+  | { type: "adoptTenet"; player: number; tenet: string }
+  | { type: "foundReligion"; player: number; religion: string; follower: string; founder: string }
+  | { type: "setPolicies"; player: number; policies: string[] }
+  | { type: "buyInfluenceUnit"; player: number; city: number; unit: "messenger" | "preacher" }
+  | { type: "sendInfluence"; player: number; unit: number; city: number }
+  | { type: "spread"; player: number; unit: number; city: number }
+  | { type: "expel"; player: number; unit: number }
+  | { type: "proposeAlliance"; player: number; to: number }
+  | { type: "respondAlliance"; player: number; from: number; accept: boolean }
+  | { type: "leaveAlliance"; player: number; partner: number }
   | { type: "endTurn"; player: number };
 
 export interface CommandResult {
@@ -168,6 +198,9 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
         p.government = g.id;
         p.governmentTransition = Math.round(turns);
       }
+      trimPolicies(p);
+      p.policyFree = true;
+      shiftSupport(state, p.id, cur.family, g.family);
       return OK;
     }
     case "setExportShare": {
@@ -190,7 +223,10 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       const k = state.proposals.findIndex((x) => x.from === cmd.from && x.to === p.id);
       if (k < 0) return fail("no such proposal");
       state.proposals.splice(k, 1);
-      if (!cmd.accept) return OK;
+      if (!cmd.accept) {
+        addGrievance(state, cmd.from, p.id, state.balance.politics.grievance.tradeDeclined);
+        return OK;
+      }
       if (hasTradeAgreement(state, p.id, cmd.from)) return OK;
       if (spareTradeCapacity(state, p.id) <= 0 || spareTradeCapacity(state, cmd.from) <= 0) return fail("no trade capacity");
       if (p.atWarWith.includes(cmd.from)) return fail("at war");
@@ -198,7 +234,10 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       return OK;
     }
     case "cancelTrade": {
+      const had = hasTradeAgreement(state, p.id, cmd.partner);
       state.trade = state.trade.filter((t) => !((t.a === p.id && t.b === cmd.partner) || (t.b === p.id && t.a === cmd.partner)));
+      // Cutting off trade is an embargo in the victim's eyes.
+      if (had) addGrievance(state, cmd.partner, p.id, state.balance.politics.grievance.embargo);
       return OK;
     }
     case "setOpenBorders": {
@@ -297,6 +336,101 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       u.army.promotions.push(cmd.promotion);
       return OK;
     }
+    case "foundPhilosophy": {
+      const err = foundPhilosophy(state, p, cmd.philosophy);
+      return err ? fail(err) : OK;
+    }
+    case "adoptTenet": {
+      const err = adoptTenet(state, p, cmd.tenet);
+      return err ? fail(err) : OK;
+    }
+    case "foundReligion": {
+      const err = foundReligion(state, p, cmd.religion, cmd.follower, cmd.founder);
+      return err ? fail(err) : OK;
+    }
+    case "setPolicies": {
+      const err = setPolicies(state, p, cmd.policies);
+      return err ? fail(err) : OK;
+    }
+    case "buyInfluenceUnit": {
+      const city = state.cities.find((c) => c.id === cmd.city);
+      if (!city || city.owner !== p.id) return fail("no such city");
+      if (cmd.unit === "messenger") {
+        if (govFamily(p) === "none") return fail("adopt a government family first");
+        const cost = messengerCost(state, p);
+        if (p.influence < cost) return fail(`needs ${cost} influence`);
+        p.influence -= cost;
+        createUnit(state, p.id, "messenger", city.tile);
+        return OK;
+      }
+      const rel = majorityReligion(state, city);
+      if (!rel) return fail("this city follows no religion");
+      const cost = preacherCost(state, p);
+      if (p.faith < cost) return fail(`needs ${cost} faith`);
+      p.faith -= cost;
+      const u = createUnit(state, p.id, "preacher", city.tile);
+      u.religion = rel;
+      return OK;
+    }
+    case "sendInfluence": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      const city = state.cities.find((c) => c.id === cmd.city);
+      if (!u || u.owner !== p.id || !isInfluenceUnit(u.type)) return fail("not a messenger or preacher");
+      if (!city) return fail("no such city");
+      const err = influenceTargetError(state, u, city);
+      if (err) return fail(err);
+      u.targetCity = city.id;
+      u.target = city.tile;
+      u.automated = false;
+      advanceUnit(state, u);
+      if (u.targetCity === city.id && distance(state.map, u.tile, city.tile) > 1 && u.target < 0) {
+        u.targetCity = undefined;
+        return fail("no path to that city");
+      }
+      if (distance(state.map, u.tile, city.tile) <= 1 && u.spreadTurn !== state.turn) spread(state, u, city);
+      return OK;
+    }
+    case "spread": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      const city = state.cities.find((c) => c.id === cmd.city);
+      if (!u || u.owner !== p.id) return fail("no such unit");
+      if (!city) return fail("no such city");
+      const err = spread(state, u, city);
+      return err ? fail(err) : OK;
+    }
+    case "expel": {
+      const u = state.units.find((x) => x.id === cmd.unit);
+      if (!u || u.owner === p.id || !isInfluenceUnit(u.type)) return fail("not a foreign messenger or preacher");
+      if (state.map.tiles[u.tile].owner !== p.id) return fail("only inside your borders");
+      removeUnit(state, u.id);
+      addEvent(state, u.owner, "influence", `${p.name} expelled your ${UNITS[u.type].name}`, u.tile);
+      return OK;
+    }
+    case "proposeAlliance": {
+      const q = state.players[cmd.to];
+      if (!q || !q.alive || q.id === p.id) return fail("no such player");
+      if (!p.met.includes(q.id)) return fail("not met");
+      if (atWar(state, p.id, q.id)) return fail("at war");
+      if (isAllied(state, p.id, q.id)) return fail("already allied");
+      state.allianceProposals = state.allianceProposals.filter((x) => !(x.from === p.id && x.to === q.id));
+      state.allianceProposals.push({ from: p.id, to: q.id, turn: state.turn });
+      if (!q.isHuman) aiRespondAlliance(state, q.id);
+      return OK;
+    }
+    case "respondAlliance": {
+      const k = state.allianceProposals.findIndex((x) => x.from === cmd.from && x.to === p.id);
+      if (k < 0) return fail("no such proposal");
+      state.allianceProposals.splice(k, 1);
+      if (!cmd.accept) return OK;
+      if (atWar(state, p.id, cmd.from)) return fail("at war");
+      formAlliance(state, p.id, cmd.from);
+      return OK;
+    }
+    case "leaveAlliance": {
+      if (!isAllied(state, p.id, cmd.partner)) return fail("not allied");
+      breakAlliance(state, p.id, cmd.partner);
+      return OK;
+    }
     case "endTurn": {
       p.endedTurn = true;
       return OK;
@@ -304,6 +438,23 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
   }
 }
 
+
+/**
+ * When a civ changes government family, its cities move support from the old family to the new one:
+ * all of it when leaving the family-less Chiefdom, a share otherwise.
+ */
+export function shiftSupport(state: GameState, pid: number, from: string, to: string): void {
+  if (from === to) return;
+  const share = from === "none" ? 1 : state.balance.politics.familySwitchSupportShift;
+  for (const c of state.cities) {
+    if (c.owner !== pid) continue;
+    const v = (c.influence[from] ?? 0) * share;
+    if (v <= 0) continue;
+    c.influence[from] -= v;
+    c.influence[to] = (c.influence[to] ?? 0) + v;
+    c.preferred = preferredFamily(state, c);
+  }
+}
 
 /** Carry out an accepted peace: gold, cities, then peace. Returns false if the terms no longer hold. */
 export function executePeace(state: GameState, pr: PeaceProposal): boolean {

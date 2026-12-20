@@ -6,7 +6,9 @@ import { militaryAi, militaryBuildValue } from "./ai-military";
 import { automateBuilder } from "./automation";
 import { applyCommand } from "./commands";
 import { BUILDINGS, DISTRICTS } from "./content/buildings";
-import { GOVERNMENTS, type GovFamily } from "./content/governments";
+import { aiChooseGovernment, politicsAi } from "./ai-politics";
+import { maxReligions } from "./religion";
+import { hasAbility } from "./content/civs";
 import { RESOURCES } from "./content/terrain";
 import { UNITS } from "./content/units";
 import { distance } from "./hex";
@@ -20,7 +22,6 @@ import {
   citiesOf,
   districtAdjacency,
   districtSite,
-  knows,
   radius,
   researchCost,
   spareTradeCapacity,
@@ -41,7 +42,8 @@ export function runAiTurn(state: GameState, pid: number): void {
   const rng = aiRng(state, pid);
   respondToProposals(state, p, rng);
   chooseResearch(state, p, rng);
-  chooseGovernment(state, p);
+  politicsAi(state, p, rng);
+  aiChooseGovernment(state, p);
   setEconomyPolicy(state, p);
   seekTrade(state, p, rng);
   moveUnits(state, p, rng);
@@ -120,23 +122,6 @@ function chooseResearch(state: GameState, p: Player, rng: RngHolder): void {
     }
     applyCommand(state, kind === "tech" ? { type: "setResearch", player: p.id, tech: best.id } : { type: "setCivic", player: p.id, civic: best.id });
   }
-}
-
-export function preferredFamily(p: Player): GovFamily {
-  const { outlook, posture } = p.ideology;
-  if (posture > 0.35) return "autocratic";
-  if (outlook > 0.25) return "republican";
-  if (outlook < -0.25) return "collectivist";
-  return "theocratic";
-}
-
-function chooseGovernment(state: GameState, p: Player): void {
-  if (p.governmentTransition > 0) return;
-  const fam = preferredFamily(p);
-  const cur = GOVERNMENTS[p.government];
-  const options = Object.values(GOVERNMENTS).filter((g) => g.family === fam && g.tier > cur.tier && knows(p, g));
-  options.sort((a, b) => b.tier - a.tier);
-  if (options[0]) applyCommand(state, { type: "setGovernment", player: p.id, government: options[0].id });
 }
 
 // ---------- Units ----------
@@ -249,7 +234,11 @@ function yieldWeights(state: GameState, city: City) {
   const growthRoom = city.pop < city.last.housing - 1;
   const p = state.players[city.owner];
   const broke = p.gold < 30;
-  return { food: growthRoom ? 1.0 : 0.3, production: 1.0, gold: broke ? 1.6 : 0.6, science: 1.1, culture: 0.8, faith: 0.3 };
+  // Faith matters to civs with a religion, or that can still found one (religious civs most).
+  const canFound = !p.religion && state.religions.length < maxReligions(state);
+  const religious = hasAbility(p.civId, "lamas") ? 0.3 : 0;
+  const faith = (p.religion ? 0.7 : canFound ? 0.5 : 0.2) + religious;
+  return { food: growthRoom ? 1.0 : 0.3, production: 1.0, gold: broke ? 1.6 : 0.6, science: 1.1, culture: 0.8, faith };
 }
 
 /** Value per 100 production of building an item in a city. */

@@ -28,6 +28,8 @@ export const UNITS: Record<string, UnitDef> = Object.fromEntries(
     U({ id: "settler", name: "Settler", role: "settler", cost: 80, moves: 2, tooltip: "Founds a new city. Costs 1 population." }),
     U({ id: "builder", name: "Builder", role: "builder", cost: 50, moves: 2, tooltip: "Improves tiles (3 charges). Can be automated." }),
     U({ id: "scout", name: "Scout", role: "scout", cost: 30, moves: 3, tooltip: "Fast explorer. Spots armies hidden in forest and jungle." }),
+    U({ id: "messenger", name: "Messenger", role: "messenger", cost: 0, moves: 3, tooltip: "Bought with influence (from culture). Travels to a foreign city and shifts its citizens toward your government family, once per turn (3 times). Needs open borders." }),
+    U({ id: "preacher", name: "Preacher", role: "religious", cost: 0, moves: 3, tooltip: "Bought with faith. Travels to any city and converts citizens to your religion, once per turn (3 times)." }),
     U({ id: "general", name: "General", role: "general", cost: 70, moves: 3, tooltip: "Leads one army: more units per army, +10 morale, morale losses cut by 40%." }),
     // Infantry: holds ground and captures cities.
     U({ id: "warband", name: "Warband", role: "military", cls: "infantry", cost: 40, moves: 2, strength: 20, upgradesTo: "spearmen", tooltip: "Early infantry." }),
@@ -56,6 +58,11 @@ export const UNITS: Record<string, UnitDef> = Object.fromEntries(
     U({ id: "rocket-battery", name: "Rocket Battery", role: "military", cls: "siege", cost: 560, moves: 3, strength: 60, ranged: 95, tech: "rocketry", tooltip: "Full damage to city walls; weak against armies." }),
   ].map((u) => [u.id, u]),
 );
+
+export function isInfluenceUnit(type: string): boolean {
+  const r = UNITS[type]?.role;
+  return r === "messenger" || r === "religious";
+}
 
 export function isMilitary(type: string): boolean {
   return UNITS[type]?.role === "military";

@@ -1,4 +1,18 @@
-import { createGame, hashInts, stepTurn, techCount, type DeepPartial, type Balance, type GameState } from "@epoch/engine";
+import {
+  createGame,
+  govFamily,
+  grievanceMood,
+  hashInts,
+  majorityReligion,
+  restlessnessMood,
+  solidarityMood,
+  stance,
+  stepTurn,
+  techCount,
+  type DeepPartial,
+  type Balance,
+  type GameState,
+} from "@epoch/engine";
 
 export interface GameSpec {
   seed: number;
@@ -37,6 +51,31 @@ export interface PlayerResult {
   citiesLost: number;
   unitsKilled: number;
   unitsLost: number;
+  stance: string;
+  family: string;
+  foundedReligion: boolean;
+  avgMood: number;
+}
+
+/** Milestone 5 metrics for one game. */
+export interface PoliticsResult {
+  religionsFounded: number;
+  /** End of game: share of cities following any religion, and of the most-followed religion. */
+  followerShare: number;
+  topReligionShare: number;
+  loyaltyFlips: number;
+  /** Average share of cities preferring a foreign government family. */
+  mismatchShare: number;
+  ideologicalWars: number;
+  betrayals: number;
+  avgAlliances: number;
+  messengerSpreads: number;
+  preacherSpreads: number;
+  avgGrievanceMood: number;
+  avgSolidarityMood: number;
+  avgRestlessMood: number;
+  /** Government family counts at the end. */
+  families: Record<string, number>;
 }
 
 export interface WarRecord {
@@ -91,6 +130,7 @@ export interface GameResult {
   goodsCityShare: number;
   avgGoodsPerCitizen: number;
   avgAmenity: number;
+  politics: PoliticsResult;
   ms: number;
 }
 
@@ -128,6 +168,9 @@ export function runGame(spec: GameSpec): GameResult {
   let gpcSum = 0;
   let amenSum = 0;
   let samples = 0;
+  const moodSum = g.players.map(() => 0);
+  const pol = { mismatch: 0, mismatchN: 0, allianceTurns: 0, ideological: 0, betrayals: 0, msg: 0, pre: 0, griev: 0, soli: 0, rest: 0, moodN: 0, loyaltyFlips: 0 };
+  const seenWars = new Set<string>();
 
   for (let t = 0; t < spec.turns; t++) {
     stepTurn(g);
@@ -179,7 +222,25 @@ export function runGame(spec: GameSpec): GameResult {
         samples++;
       }
     }
+    pol.allianceTurns += g.alliances.length;
+    for (const w of g.wars) {
+      const k = `${w.a}-${w.b}-${w.since}`;
+      if (!seenWars.has(k)) {
+        seenWars.add(k);
+        if (w.ideological) pol.ideological++;
+      }
+    }
+    for (const p of g.players) {
+      if (!p.alive) continue;
+      moodSum[p.id] += p.mood;
+      pol.griev += grievanceMood(g, p);
+      pol.soli += solidarityMood(g, p);
+      pol.rest += restlessnessMood(g, p);
+      pol.moodN++;
+    }
     for (const c of g.cities) {
+      pol.mismatchN++;
+      if (c.preferred && c.preferred !== govFamily(g.players[c.owner])) pol.mismatch++;
       cityTurns++;
       if (c.queue.length === 0) goodsCityTurns++;
     }
@@ -206,7 +267,13 @@ export function runGame(spec: GameSpec): GameResult {
     }
     for (const e of g.events) {
       if (e.turn !== g.turn - 1) continue;
-      if (e.kind === "flip" && e.text.includes("joined")) flips++;
+      if (e.kind === "flip" && e.text.includes("joined")) {
+        flips++;
+        if (e.text.includes("(loyalty)")) pol.loyaltyFlips++;
+      }
+      if (e.kind === "alliance" && e.text.startsWith("Your armies are uneasy")) pol.betrayals++;
+      if (e.kind === "influence" && e.text.includes("messenger is promoting")) pol.msg++;
+      if (e.kind === "religion" && e.text.includes("preacher is converting")) pol.pre++;
       if (e.kind === "emigration") cross++;
     }
     if ((t + 1) % 10 === 0) {
@@ -250,7 +317,38 @@ export function runGame(spec: GameSpec): GameResult {
     citiesLost: p.stats.citiesLost,
     unitsKilled: p.stats.unitsKilled,
     unitsLost: p.stats.unitsLost,
+    stance: stance(p.ideology),
+    family: govFamily(p),
+    foundedReligion: !!p.religion,
+    avgMood: moodSum[p.id] / spec.turns,
   }));
+  const relCount = new Map<string, number>();
+  let following = 0;
+  for (const c of g.cities) {
+    const r = majorityReligion(g, c);
+    if (!r) continue;
+    following++;
+    relCount.set(r, (relCount.get(r) ?? 0) + 1);
+  }
+  const families: Record<string, number> = {};
+  for (const p of g.players) if (p.alive) families[govFamily(p)] = (families[govFamily(p)] ?? 0) + 1;
+  const nc = g.cities.length || 1;
+  const politics: PoliticsResult = {
+    religionsFounded: g.religions.length,
+    followerShare: following / nc,
+    topReligionShare: Math.max(0, ...relCount.values()) / nc,
+    loyaltyFlips: pol.loyaltyFlips,
+    mismatchShare: pol.mismatchN ? pol.mismatch / pol.mismatchN : 0,
+    ideologicalWars: pol.ideological,
+    betrayals: pol.betrayals,
+    avgAlliances: pol.allianceTurns / spec.turns,
+    messengerSpreads: pol.msg,
+    preacherSpreads: pol.pre,
+    avgGrievanceMood: pol.moodN ? pol.griev / pol.moodN : 0,
+    avgSolidarityMood: pol.moodN ? pol.soli / pol.moodN : 0,
+    avgRestlessMood: pol.moodN ? pol.rest / pol.moodN : 0,
+    families,
+  };
   const { balance: _b, ...specOut } = spec;
   return {
     spec: specOut,
@@ -263,6 +361,7 @@ export function runGame(spec: GameSpec): GameResult {
     goodsCityShare: cityTurns ? goodsCityTurns / cityTurns : 0,
     avgGoodsPerCitizen: samples ? gpcSum / samples : 0,
     avgAmenity: samples ? amenSum / samples : 0,
+    politics,
     ms: Date.now() - t0,
   };
 }

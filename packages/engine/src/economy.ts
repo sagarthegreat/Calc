@@ -7,6 +7,8 @@ import { wearinessMood } from "./combat";
 import { BUILDINGS, DISTRICTS } from "./content/buildings";
 import { hasAbility } from "./content/civs";
 import { GOVERNMENTS } from "./content/governments";
+import { govFamily, isAllied, policyLoyalty, politicalMood, politicsAmenities, prefersOwnGovernment, type MoodLine } from "./politics";
+import { religionCityAmenities, religionCityYields } from "./religion";
 import { RESOURCES } from "./content/terrain";
 import { distance } from "./hex";
 import {
@@ -135,6 +137,8 @@ export function computeCityBase(state: GameState, city: City, ctx: PlayerCtx): C
     amenityBase += def.amenities ?? 0;
   }
   addYields(base, b.city.perCitizenYields, city.pop);
+  addYields(base, religionCityYields(state, city));
+  amenityBase += religionCityAmenities(state, city) + politicsAmenities(state, city);
 
   // Population is the multiplier: each citizen adds a percentage to every yield.
   const popMult = 1 + b.city.popYieldBonusPerCitizen * city.pop;
@@ -243,7 +247,7 @@ export function runMarket(state: GameState, ctxs: PlayerCtx[], pool: number[], p
     for (let j = 0; j < n; j++) {
       if (sold[i][j] <= 0) continue;
       exported += sold[i][j];
-      const earned = sold[i][j] * exportPrice(state, state.players[i], q[i], q[j], false);
+      const earned = sold[i][j] * exportPrice(state, state.players[i], q[i], q[j], isAllied(state, i, j));
       res.goldEarned[i] += earned;
       res.goldOwed[j] += earned * g.buyerPaysFraction;
     }
@@ -269,8 +273,9 @@ export function runMarket(state: GameState, ctxs: PlayerCtx[], pool: number[], p
   // Per-agreement flows for previews and metrics.
   for (const t of state.trade) {
     const { a, b } = t;
-    const goldA = sold[a][b] * exportPrice(state, state.players[a], q[a], q[b], false);
-    const goldB = sold[b][a] * exportPrice(state, state.players[b], q[b], q[a], false);
+    const allied = isAllied(state, a, b);
+    const goldA = sold[a][b] * exportPrice(state, state.players[a], q[a], q[b], allied);
+    const goldB = sold[b][a] * exportPrice(state, state.players[b], q[b], q[a], allied);
     t.last = {
       science: [routeScience(state, state.players[a], science[a], science[b]), routeScience(state, state.players[b], science[b], science[a])],
       gold: [goldA - goldB * g.buyerPaysFraction, goldB - goldA * g.buyerPaysFraction],
@@ -393,16 +398,24 @@ export function loyaltyPressure(state: GameState, tile: number): Map<number, num
   return out;
 }
 
-/** Loyalty step. Only 1-population cities are open to pressure. Returns flips as [cityId, newOwner]. */
+/**
+ * Loyalty step. Cities that prefer their owner's government family gain loyalty; others lose it.
+ * Only 1-population cities are open to foreign pressure and can flip; bigger cities never fall below a floor.
+ * Returns flips as [cityId, newOwner].
+ */
 export function processLoyalty(state: GameState): [number, number][] {
   const l = state.balance.loyalty;
+  const pol = state.balance.politics;
   const flips: [number, number][] = [];
   for (const c of state.cities) {
+    const owner = state.players[c.owner];
+    const prefers = !c.preferred || prefersOwnGovernment(state, c);
+    const pref = (prefers ? 0 : -l.governmentPreferenceEffect) + policyLoyalty(owner);
     if (c.pop > 1) {
-      c.loyalty = Math.min(l.max, c.loyalty + l.recoverPerTurn);
+      const delta = (prefers ? l.recoverPerTurn : 0) + pref;
+      c.loyalty = Math.max(pol.loyaltyFloorAbovePop1, Math.min(l.max, c.loyalty + delta));
       continue;
     }
-    const owner = state.players[c.owner];
     const pressure = loyaltyPressure(state, c.tile);
     const own = pressure.get(c.owner) ?? 0;
     let foreignMax = 0;
@@ -411,27 +424,37 @@ export function processLoyalty(state: GameState): [number, number][] {
     if (hasAbility(owner.civId, "mountainRealm") && state.map.tiles[c.tile].hills) resist *= 1 - l.incaHillResist;
     for (const [pid, v] of pressure) {
       if (pid === c.owner) continue;
-      const eff = v * resist;
+      let eff = v * resist;
+      // Citizens who prefer a rival's government family listen harder to that rival.
+      if (!prefers && govFamily(state.players[pid]) === c.preferred) eff *= 1 + pol.preferencePressureBonus;
       if (eff > foreignMax) {
         foreignMax = eff;
         foreignId = pid;
       }
     }
     const total = own + foreignMax;
-    const delta = total > 0 ? (l.maxChangePerTurn * (own - foreignMax)) / total : 0;
+    const delta = (total > 0 ? (l.maxChangePerTurn * (own - foreignMax)) / total : 0) + pref;
     c.loyalty = Math.max(0, Math.min(l.max, c.loyalty + delta));
     if (c.loyalty <= 0 && foreignId >= 0) flips.push([c.id, foreignId]);
   }
   return flips;
 }
 
-export function nationalMood(state: GameState, p: Player): number {
+/** Every part of national mood, for the total and its tooltip. */
+export function moodBreakdown(state: GameState, p: Player): MoodLine[] {
   const gov = GOVERNMENTS[p.government];
-  let mood = state.balance.mood.base + (gov?.mood ?? 0);
-  if (p.gold < 0) mood += state.balance.mood.debtPenalty;
-  mood += wearinessMood(state, p);
-  for (const e of p.moodEffects) mood += e.amount;
-  return mood;
+  const out: MoodLine[] = [{ label: "Base", amount: state.balance.mood.base }];
+  if (gov?.mood) out.push({ label: gov.name, amount: gov.mood });
+  if (p.gold < 0) out.push({ label: "In debt", amount: state.balance.mood.debtPenalty });
+  const w = wearinessMood(state, p);
+  if (w) out.push({ label: "War weariness", amount: w });
+  for (const e of p.moodEffects) out.push({ label: e.reason, amount: e.amount });
+  out.push(...politicalMood(state, p));
+  return out;
+}
+
+export function nationalMood(state: GameState, p: Player): number {
+  return moodBreakdown(state, p).reduce((s, x) => s + x.amount, 0);
 }
 
 export function nearbyTiles(state: GameState, center: number, r: number): number[] {

@@ -18,6 +18,7 @@ export interface Summary {
   refusal: { pairs: number; paysOffShare: number; paysOffTechShare: number; paysOffAbsShare: number; meanAbsScoreDelta: number; othersScoreDelta: number; meanShareDelta: number; meanTechDelta: number; meanRankDelta: number; meanSciDelta: number; byCivs: Record<number, { n: number; paysOff: number }> };
   split: Record<string, number>;
   war: Record<string, number>;
+  politics: Record<string, number>;
   pacing: Record<string, number>;
 }
 
@@ -134,6 +135,7 @@ export function summarize(results: GameResult[]): Summary {
       weakDiffShare: weakTotal ? sp.weakDiff / weakTotal : 0,
     },
     war: warSummary(base),
+    politics: politicsSummary(base),
     pacing: {
       techsAt100: at(100),
       techsAt200: at(Math.min(200, turns)),
@@ -150,6 +152,39 @@ export function summarize(results: GameResult[]): Summary {
       medianMsPerGame: median(results.map((r) => r.ms)),
     },
   };
+}
+
+function politicsSummary(base: GameResult[]) {
+  const P = base.map((r) => r.politics).filter(Boolean);
+  const players = base.flatMap((r) => r.players);
+  const byStance = (st: string) => players.filter((p) => p.stance === st);
+  const fam: Record<string, number> = {};
+  for (const x of P) for (const [k, v] of Object.entries(x.families)) fam[k] = (fam[k] ?? 0) + v;
+  const famTotal = Object.values(fam).reduce((a, b) => a + b, 0) || 1;
+  const out: Record<string, number> = {
+    religionsFoundedPerGame: mean(P.map((x) => x.religionsFounded)),
+    citiesFollowingAReligion: mean(P.map((x) => x.followerShare)),
+    topReligionCityShare: mean(P.map((x) => x.topReligionShare)),
+    loyaltyFlipsPerGame: mean(P.map((x) => x.loyaltyFlips)),
+    citiesPreferringForeignGov: mean(P.map((x) => x.mismatchShare)),
+    ideologicalWarsPerGame: mean(P.map((x) => x.ideologicalWars)),
+    betrayalsPerGame: mean(P.map((x) => x.betrayals)),
+    alliancesActiveAvg: mean(P.map((x) => x.avgAlliances)),
+    messengerSpreadsPerGame: mean(P.map((x) => x.messengerSpreads)),
+    preacherSpreadsPerGame: mean(P.map((x) => x.preacherSpreads)),
+    grievanceMoodAvg: mean(P.map((x) => x.avgGrievanceMood)),
+    solidarityMoodAvg: mean(P.map((x) => x.avgSolidarityMood)),
+    restlessMoodAvg: mean(P.map((x) => x.avgRestlessMood)),
+    religionFounderMeanRank: mean(players.filter((p) => p.foundedReligion).map((p) => p.rank)),
+    nonFounderMeanRank: mean(players.filter((p) => !p.foundedReligion).map((p) => p.rank)),
+  };
+  for (const st of ["Conqueror", "Crusader", "Hermit", "Missionary"]) {
+    const g = byStance(st);
+    out[`stance${st}Share`] = g.length / Math.max(1, players.length);
+    out[`stance${st}MeanRank`] = mean(g.map((p) => p.rank));
+  }
+  for (const [k, v] of Object.entries(fam)) out[`family_${k}_share`] = v / famTotal;
+  return out;
 }
 
 function warSummary(base: GameResult[]) {
@@ -214,6 +249,9 @@ export function renderSummary(s: Summary, label: string): string {
   L.push(`- Science laggard each turn: trade science = ${pct(sp.laggardSci / zb)} of its own science, net trade gold ${f(sp.laggardGold, 0)}, diffusion ${pct(sp.laggardDiff / zb)}.`, "");
   L.push("## 4. War (milestone 4)", "");
   for (const [k, v] of Object.entries(s.war)) L.push(`- ${k}: ${f(v, 2)}`);
+  L.push("");
+  L.push("## 5. Politics and religion (milestone 5)", "");
+  for (const [k, v] of Object.entries(s.politics)) L.push(`- ${k}: ${f(v, 2)}`);
   L.push("");
   L.push("## Pacing and health", "");
   for (const [k, v] of Object.entries(s.pacing)) L.push(`- ${k}: ${f(v, 2)}`);

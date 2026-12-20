@@ -40,15 +40,20 @@ export function reveal(state: GameState, pid: number, tile: number, r: number): 
   for (const i of radius(state.map, tile, r)) if (lineOfSight(state, tile, i)) ex[i] = 1;
 }
 
-/** Tiles currently in sight of a player's units and cities (allies share vision in a later milestone). */
+/** Tiles currently in sight of a player's units and cities, and those of its allies (shared vision). */
 export function visibleTiles(state: GameState, pid: number): Set<number> {
   const out = new Set<number>();
+  const who = new Set<number>([pid]);
+  for (const a of state.alliances ?? []) {
+    if (a.a === pid) who.add(a.b);
+    if (a.b === pid) who.add(a.a);
+  }
   for (const u of state.units) {
-    if (u.owner !== pid) continue;
+    if (!who.has(u.owner)) continue;
     for (const i of radius(state.map, u.tile, sightRange(state, u.tile))) if (lineOfSight(state, u.tile, i)) out.add(i);
   }
-  for (const c of state.cities) if (c.owner === pid) for (const i of radius(state.map, c.tile, 3)) out.add(i);
-  for (let i = 0; i < state.map.tiles.length; i++) if (state.map.tiles[i].owner === pid) out.add(i);
+  for (const c of state.cities) if (who.has(c.owner)) for (const i of radius(state.map, c.tile, 3)) out.add(i);
+  for (let i = 0; i < state.map.tiles.length; i++) if (who.has(state.map.tiles[i].owner)) out.add(i);
   return out;
 }
 

@@ -131,6 +131,31 @@ export interface Player {
   /** Temporary national mood changes (for example after a conquest). */
   moodEffects: MoodEffect[];
   generalsCommissioned: number;
+  /** Civ's starting lean (with jitter); ideology = lean × weight + philosophy + religion. */
+  lean: Ideology;
+  /** Founded philosophy id (unique per game), or null until founded. */
+  philosophy: string | null;
+  /** Turn the philosophy (or a tenet) became due; humans get one turn to choose before it is picked for them. */
+  philosophyDue: number;
+  tenets: string[];
+  /** Religion this civ founded, or null. */
+  religion: string | null;
+  /** Influence points (from culture) that buy messengers. */
+  influence: number;
+  /** Outrage held against each rival (player id -> points). */
+  grievances: Record<string, number>;
+  /** Slotted policy card ids. */
+  policies: string[];
+  /** Policy cards can be changed for free (after a new civic or government). */
+  policyFree: boolean;
+  /** Highest government tier seen per family through foreign messengers (civic discounts). */
+  tierSeen: Record<string, number>;
+  /** Consecutive turns at peace (restlessness). */
+  peaceTurns: number;
+  /** Army morale penalties for betraying an ally, per target. */
+  betrayals: { target: number; until: number; amount: number }[];
+  /** Luxury monopolies held last turn (grievance when another civ breaks one). */
+  monopolies: string[];
   /** AI-only knobs (also used by the simulator for experiments). */
   ai: {
     refuseTrade: boolean;
@@ -183,6 +208,12 @@ export interface City {
   lastHitTurn: number;
   workedTiles: number[];
   last: CityYieldBreakdown;
+  /** Religion id -> share of citizens following it (sum <= 1). */
+  faiths: Record<string, number>;
+  /** Government family -> influence counter (citizens' preference). */
+  influence: Record<string, number>;
+  /** Family the citizens currently prefer (highest counter). */
+  preferred: string;
 }
 
 export interface Unit {
@@ -199,6 +230,12 @@ export interface Unit {
   target: number;
   /** Set for military units: the map entity is an army of one or more units. */
   army?: Army;
+  /** Religion carried by a preacher. */
+  religion?: string;
+  /** Last turn this messenger or preacher spread (one spread per turn). */
+  spreadTurn?: number;
+  /** City a messenger or preacher is travelling to; it spreads there automatically on arrival. */
+  targetCity?: number;
 }
 
 /** An army: a few units that move and fight as one, optionally led by a general. Health is shared (Unit.hp). */
@@ -230,6 +267,28 @@ export interface War {
   /** Per side (index 0 = a, 1 = b): units lost and cities lost. */
   unitsLost: [number, number];
   citiesLost: [number, number];
+  /** Declared by an offensive civ on a civ with a different government family or religion. */
+  ideological: boolean;
+}
+
+export interface FoundedReligion {
+  id: string;
+  founder: number;
+  holyCity: number;
+  beliefs: string[];
+  turn: number;
+}
+
+export interface Alliance {
+  a: number;
+  b: number;
+  since: number;
+}
+
+export interface AllianceProposal {
+  from: number;
+  to: number;
+  turn: number;
 }
 
 export interface PeaceProposal {
@@ -298,6 +357,9 @@ export interface GameState {
   proposals: TradeProposal[];
   wars: War[];
   peaceProposals: PeaceProposal[];
+  religions: FoundedReligion[];
+  alliances: Alliance[];
+  allianceProposals: AllianceProposal[];
   events: GameEvent[];
   winner: { player: number; kind: string } | null;
 }
