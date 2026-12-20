@@ -1,0 +1,8 @@
+{
+  "current": {},
+  "sci.05": { "trade": { "routeScienceRate": 0.05 } },
+  "sci.05 diff.10/.30": { "trade": { "routeScienceRate": 0.05, "techDiffusionPerPartner": 0.1, "techDiffusionMax": 0.3, "civicDiffusionPerPartner": 0.1, "civicDiffusionMax": 0.3 } },
+  "sci.04 diff.08/.25": { "trade": { "routeScienceRate": 0.04, "techDiffusionPerPartner": 0.08, "techDiffusionMax": 0.25, "civicDiffusionPerPartner": 0.08, "civicDiffusionMax": 0.25 } },
+  "sci.06 diff.06/.20": { "trade": { "routeScienceRate": 0.06, "techDiffusionPerPartner": 0.06, "techDiffusionMax": 0.2, "civicDiffusionPerPartner": 0.06, "civicDiffusionMax": 0.2 } },
+  "sci.03 diff.12/.36": { "trade": { "routeScienceRate": 0.03, "techDiffusionPerPartner": 0.12, "techDiffusionMax": 0.36, "civicDiffusionPerPartner": 0.12, "civicDiffusionMax": 0.36 } }
+}

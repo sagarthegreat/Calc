@@ -1,0 +1,218 @@
+import { createGame, hashInts, stepTurn, techCount, type DeepPartial, type Balance, type GameState } from "@epoch/engine";
+
+export interface GameSpec {
+  seed: number;
+  numCivs: number;
+  turns: number;
+  mapSize: string;
+  /** Player index that refuses all trade, or -1 for the baseline arm. */
+  refuser: number;
+  arm: "baseline" | "refuser";
+  pair: number;
+  balance?: DeepPartial<Balance>;
+}
+
+export interface PlayerResult {
+  id: number;
+  civ: string;
+  outlook: number;
+  alive: boolean;
+  score: number;
+  techs: number;
+  pop: number;
+  cities: number;
+  rank: number;
+  scoreShare: number;
+  cumScience: number;
+  cumTradeScience: number;
+  cumTradeGoldNet: number;
+  cumDiffusion: number;
+  cumGdp: number;
+  partnersAvg: number;
+  migrantsIn: number;
+  migrantsOut: number;
+}
+
+export interface Checkpoint {
+  turn: number;
+  score: number[];
+  techs: number[];
+  science: number[];
+  pop: number[];
+  gdp: number[];
+  alive: boolean[];
+}
+
+export interface SplitTotals {
+  /** Per agreement per turn, the side with more base science is "strong". */
+  strongSci: number;
+  strongGold: number;
+  strongDiff: number;
+  weakSci: number;
+  weakGold: number;
+  weakDiff: number;
+  /** Per turn, the top-science civ ("leader") and the bottom-science civ ("laggard"), all their routes. */
+  leaderSci: number;
+  leaderGold: number;
+  leaderDiff: number;
+  laggardSci: number;
+  laggardGold: number;
+  laggardDiff: number;
+  leaderBaseSci: number;
+  laggardBaseSci: number;
+}
+
+export interface GameResult {
+  spec: Omit<GameSpec, "balance">;
+  players: PlayerResult[];
+  checkpoints: Checkpoint[];
+  split: SplitTotals;
+  flips: number;
+  crossBorderMigrants: number;
+  goodsCityShare: number;
+  avgGoodsPerCitizen: number;
+  avgAmenity: number;
+  ms: number;
+}
+
+export function makeSpecs(pairs: number, turns: number, minCivs: number, maxCivs: number, baseSeed: number): GameSpec[] {
+  const specs: GameSpec[] = [];
+  for (let k = 0; k < pairs; k++) {
+    const seed = hashInts(baseSeed, k) % 1_000_000_007;
+    const numCivs = minCivs + (k % (maxCivs - minCivs + 1));
+    const mapSize = numCivs <= 5 ? "small" : "standard";
+    const refuser = hashInts(seed, 3) % numCivs;
+    specs.push({ seed, numCivs, turns, mapSize, refuser: -1, arm: "baseline", pair: k });
+    specs.push({ seed, numCivs, turns, mapSize, refuser, arm: "refuser", pair: k });
+  }
+  return specs;
+}
+
+export function runGame(spec: GameSpec): GameResult {
+  const t0 = Date.now();
+  const g: GameState = createGame({ seed: spec.seed, numPlayers: spec.numCivs, mapSize: spec.mapSize, maxTurns: spec.turns + 10, balance: spec.balance });
+  if (spec.refuser >= 0) g.players[spec.refuser].ai.refuseTrade = true;
+  const n = spec.numCivs;
+  const cum = g.players.map(() => ({ sci: 0, tsci: 0, tgold: 0, diff: 0, gdp: 0, partners: 0, migIn: 0, migOut: 0 }));
+  const split: SplitTotals = {
+    strongSci: 0, strongGold: 0, strongDiff: 0, weakSci: 0, weakGold: 0, weakDiff: 0,
+    leaderSci: 0, leaderGold: 0, leaderDiff: 0, laggardSci: 0, laggardGold: 0, laggardDiff: 0,
+    leaderBaseSci: 0, laggardBaseSci: 0,
+  };
+  const checkpoints: Checkpoint[] = [];
+  let flips = 0;
+  let cross = 0;
+  let goodsCityTurns = 0;
+  let cityTurns = 0;
+  let gpcSum = 0;
+  let amenSum = 0;
+  let samples = 0;
+
+  for (let t = 0; t < spec.turns; t++) {
+    stepTurn(g);
+    const base = g.players.map((p) => p.stats.yields.science - p.stats.tradeScience);
+    const netGold = new Array(n).fill(0);
+    for (const tr of g.trade) {
+      if (!tr.last) continue;
+      netGold[tr.a] += tr.last.gold[0];
+      netGold[tr.b] += tr.last.gold[1];
+      const strongIsA = base[tr.a] >= base[tr.b];
+      const s = strongIsA ? 0 : 1;
+      const w = 1 - s;
+      const sid = strongIsA ? tr.a : tr.b;
+      const wid = strongIsA ? tr.b : tr.a;
+      split.strongSci += tr.last.science[s];
+      split.strongGold += tr.last.gold[s];
+      split.weakSci += tr.last.science[w];
+      split.weakGold += tr.last.gold[w];
+      split.weakDiff += g.players[wid].stats.diffusionFrom[sid] ?? 0;
+      split.strongDiff += g.players[sid].stats.diffusionFrom[wid] ?? 0;
+    }
+    const alive = g.players.filter((p) => p.alive && p.stats.cities > 0);
+    if (alive.length >= 2) {
+      const byBase = [...alive].sort((a, b) => base[b.id] - base[a.id]);
+      const L = byBase[0];
+      const Z = byBase[byBase.length - 1];
+      split.leaderSci += L.stats.tradeScience;
+      split.leaderGold += netGold[L.id];
+      split.leaderDiff += L.stats.diffusionSaved;
+      split.leaderBaseSci += base[L.id];
+      split.laggardSci += Z.stats.tradeScience;
+      split.laggardGold += netGold[Z.id];
+      split.laggardDiff += Z.stats.diffusionSaved;
+      split.laggardBaseSci += base[Z.id];
+    }
+    for (const p of g.players) {
+      const c = cum[p.id];
+      c.sci += p.stats.yields.science;
+      c.tsci += p.stats.tradeScience;
+      c.tgold += netGold[p.id];
+      c.diff += p.stats.diffusionSaved;
+      c.gdp += p.stats.gdp;
+      c.partners += g.trade.filter((x) => x.a === p.id || x.b === p.id).length;
+      c.migIn += p.stats.migrantsIn;
+      c.migOut += p.stats.migrantsOut;
+      if (p.alive && p.stats.cities > 0) {
+        gpcSum += p.stats.goodsPerCitizen;
+        amenSum += p.stats.avgAmenityBalance;
+        samples++;
+      }
+    }
+    for (const c of g.cities) {
+      cityTurns++;
+      if (c.queue.length === 0) goodsCityTurns++;
+    }
+    for (const e of g.events) {
+      if (e.turn !== g.turn - 1) continue;
+      if (e.kind === "flip" && e.text.includes("joined")) flips++;
+      if (e.kind === "emigration") cross++;
+    }
+    if ((t + 1) % 10 === 0) {
+      checkpoints.push({
+        turn: t + 1,
+        score: g.players.map((p) => p.stats.score),
+        techs: g.players.map((p) => techCount(p)),
+        science: g.players.map((p) => Math.round(p.stats.yields.science * 10) / 10),
+        pop: g.players.map((p) => p.stats.totalPop),
+        gdp: g.players.map((p) => Math.round(p.stats.gdp * 10) / 10),
+        alive: g.players.map((p) => p.alive),
+      });
+    }
+  }
+
+  const totalScore = g.players.reduce((s, p) => s + p.stats.score, 0) || 1;
+  const ranked = [...g.players].sort((a, b) => b.stats.score - a.stats.score);
+  const players: PlayerResult[] = g.players.map((p) => ({
+    id: p.id,
+    civ: p.civId,
+    outlook: Math.round(p.ideology.outlook * 100) / 100,
+    alive: p.alive,
+    score: p.stats.score,
+    techs: techCount(p),
+    pop: p.stats.totalPop,
+    cities: p.stats.cities,
+    rank: ranked.indexOf(p) + 1,
+    scoreShare: p.stats.score / totalScore,
+    cumScience: cum[p.id].sci,
+    cumTradeScience: cum[p.id].tsci,
+    cumTradeGoldNet: cum[p.id].tgold,
+    cumDiffusion: cum[p.id].diff,
+    cumGdp: cum[p.id].gdp,
+    partnersAvg: cum[p.id].partners / spec.turns,
+    migrantsIn: cum[p.id].migIn,
+    migrantsOut: cum[p.id].migOut,
+  }));
+  const { balance: _b, ...specOut } = spec;
+  return {
+    spec: specOut,
+    players,
+    checkpoints,
+    split,
+    flips,
+    crossBorderMigrants: cross,
+    goodsCityShare: cityTurns ? goodsCityTurns / cityTurns : 0,
+    avgGoodsPerCitizen: samples ? gpcSum / samples : 0,
+    avgAmenity: samples ? amenSum / samples : 0,
+    ms: Date.now() - t0,
+  };
+}

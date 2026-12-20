@@ -1,0 +1,185 @@
+{
+  "_doc": "Every tunable number in the game. Spec placeholders come first; values marked in docs/DECISIONS.md were chosen to fill open questions.",
+  "map": {
+    "sizes": {
+      "duel": [40, 26],
+      "small": [56, 36],
+      "standard": [70, 44],
+      "large": [84, 52]
+    },
+    "wrapX": false,
+    "landFraction": 0.4,
+    "continentNoiseScale": 0.085,
+    "detailNoiseScale": 0.22,
+    "edgeFalloff": 0.22,
+    "mountainPercentOfLand": 0.06,
+    "hillPercentOfLand": 0.2,
+    "forestChance": 0.3,
+    "jungleChance": 0.45,
+    "marshChance": 0.05,
+    "riversPerLandTiles": 45,
+    "riverMaxLength": 18,
+    "luxuryTypesPerPlayer": 2,
+    "luxuryCopiesPerType": [2, 5],
+    "bonusResourceChance": 0.09,
+    "strategicResourceChance": 0.04,
+    "minStartDistance": 10,
+    "startSiteRadius": 2
+  },
+  "city": {
+    "workRadius": 3,
+    "minCityDistance": 4,
+    "foodPerCitizen": 2,
+    "growthBase": 15,
+    "growthLinear": 8,
+    "growthExponent": 1.5,
+    "popYieldBonusPerCitizen": 0.03,
+    "perCitizenYields": { "science": 0.5, "culture": 0.3, "gold": 0, "faith": 0, "food": 0, "production": 0 },
+    "centerMinFood": 2,
+    "centerMinProduction": 1,
+    "palaceYields": { "science": 2, "culture": 1, "gold": 5, "production": 2, "food": 0, "faith": 0 },
+    "housingFreshWater": 5,
+    "housingCoastal": 3,
+    "housingNone": 2,
+    "palaceHousing": 1,
+    "growthAtHousingMinusOne": 0.5,
+    "growthAtHousingCap": 0,
+    "borderBaseCost": 10,
+    "borderGrowthFactor": 6,
+    "borderExponent": 1.3,
+    "districtCapBase": 1,
+    "districtCapPerPop": 3,
+    "settlerPopCost": 1,
+    "overflowKeep": true,
+    "maintenancePerBuilding": 1,
+    "startingGold": 10,
+    "purchaseGoldPerProduction": 2,
+    "purchaseFaithPerProduction": 2
+  },
+  "amenity": {
+    "demandBase": 0.35,
+    "demandExponent": 1.4,
+    "freeDemandPopulation": 1,
+    "luxuryCitiesPerType": 4,
+    "luxuryAmenityPerCity": 1,
+    "growthBonusPerSurplus": 0.08,
+    "maxGrowthBonus": 0.3,
+    "deficitStopsGrowth": true,
+    "shrinkThreshold": 8,
+    "capitalDemandExponentReduction": 0.15
+  },
+  "mood": {
+    "base": 62,
+    "bands": [
+      { "id": "jubilant", "name": "Jubilant", "min": 80, "baseMorale": 100, "cityAmenities": 2 },
+      { "id": "content", "name": "Content", "min": 60, "baseMorale": 80, "cityAmenities": 1 },
+      { "id": "uneasy", "name": "Uneasy", "min": 40, "baseMorale": 60, "cityAmenities": 0 },
+      { "id": "discontent", "name": "Discontent", "min": 20, "baseMorale": 40, "cityAmenities": -1 },
+      { "id": "unrest", "name": "Unrest", "min": -1000, "baseMorale": 20, "cityAmenities": -2 }
+    ],
+    "debtPenalty": -10,
+    "ideologyClashPenalty": 8,
+    "ideologyReinforceBonus": 4
+  },
+  "goods": {
+    "productionToGoods": 1.0,
+    "qualityBase": 1.0,
+    "qualityPerTech": 0.03,
+    "qualityPerEra": 0.2,
+    "qualityPerImprovedLuxury": 0.05,
+    "monopolyQualityMultiplier": 2.0,
+    "unitCostExponent": 0.5,
+    "kneeBase": 0.8,
+    "amenityPerHappiness": 0.9,
+    "comparisonWeight": 0.6,
+    "baseExportPrice": 0.5,
+    "priceGapExponent": 1.0,
+    "priceGapMin": 0.25,
+    "priceGapMax": 3.0,
+    "buyerPaysFraction": 0.5,
+    "importCapPerCitizen": 0.6,
+    "allyPriceBonus": 0.2,
+    "defaultExportShare": 0.3
+  },
+  "trade": {
+    "baseCapacity": 1,
+    "citiesPerExtraCapacity": 4,
+    "routeScienceRate": 0.05,
+    "routeScienceSelfWeight": 0.75,
+    "contactDistance": 14,
+    "techDiffusionPerPartner": 0.08,
+    "techDiffusionMax": 0.25,
+    "civicDiffusionPerPartner": 0.08,
+    "civicDiffusionMax": 0.25,
+    "civicDiffusionOutlookBonus": 0.5,
+    "warCancelsTrade": true
+  },
+  "research": {
+    "techCostBase": 25,
+    "techCostExponent": 1.75,
+    "civicCostBase": 22,
+    "civicCostExponent": 1.72,
+    "overflowKeep": true
+  },
+  "migration": {
+    "threshold": 12,
+    "rate": 4.0,
+    "minAttractionGap": 0.15,
+    "weightAmenities": 1.0,
+    "weightCulture": 0.4,
+    "weightGoods": 0.5,
+    "culturalPullCap": 1.0,
+    "outlookPullBonus": 0.5,
+    "insularEmigrationResist": 0.5,
+    "baseRange": 6,
+    "rangeByTech": { "the-wheel": 8, "railways": 14, "flight": 40 },
+    "romeRangeBonus": 3,
+    "crossBorderNeedsOpenBorders": true
+  },
+  "loyalty": {
+    "max": 100,
+    "range": 9,
+    "recoverPerTurn": 10,
+    "maxChangePerTurn": 12,
+    "minHappinessFactor": 0.25,
+    "insularResist": 0.3,
+    "incaHillResist": 0.6,
+    "governmentPreferenceEffect": 2
+  },
+  "units": {
+    "builderCharges": 3,
+    "healPerTurn": 10,
+    "maxHp": 100
+  },
+  "districts": {
+    "baseCost": 54,
+    "costPerEra": 0.35,
+    "baseYield": 2,
+    "adjacencyMajor": 1,
+    "adjacencyMinor": 0.5
+  },
+  "government": {
+    "transitionTurns": [0, 2, 3, 4],
+    "gameSpeedMultiplier": 1.0
+  },
+  "victory": {
+    "maxTurns": 300
+  },
+  "ai": {
+    "targetCitiesBase": 5,
+    "expansionStopTurn": 140,
+    "maxConcurrentSettlers": 2,
+    "buildersPerCity": 0.6,
+    "goodsShareMin": 0.1,
+    "goodsShareMax": 0.6,
+    "goldReserve": 60,
+    "openBordersOutlookThreshold": 0.0
+  },
+  "score": {
+    "perTech": 2,
+    "perCivic": 1,
+    "perPop": 1,
+    "perCity": 3,
+    "gdpDivisor": 400
+  }
+}

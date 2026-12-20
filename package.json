@@ -1,0 +1,24 @@
+{
+  "name": "epoch-4x",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/engine --noEmit && tsc -p packages/sim --noEmit && tsc -p apps/client --noEmit",
+    "sim": "pnpm --filter @epoch/sim start",
+    "dev": "pnpm --filter @epoch/client dev",
+    "build": "pnpm --filter @epoch/client build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

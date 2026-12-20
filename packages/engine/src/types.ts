@@ -1,0 +1,238 @@
+import type { Balance } from "./balance";
+
+export const YIELD_TYPES = ["food", "production", "gold", "science", "culture", "faith"] as const;
+export type YieldType = (typeof YIELD_TYPES)[number];
+export type Yields = Record<YieldType, number>;
+
+export type TerrainId = "grassland" | "plains" | "desert" | "tundra" | "snow" | "coast" | "ocean" | "lake";
+export type FeatureId = "forest" | "jungle" | "marsh" | "floodplain" | "oasis" | "reef";
+export type ImprovementId =
+  | "farm"
+  | "mine"
+  | "quarry"
+  | "pasture"
+  | "plantation"
+  | "camp"
+  | "fishery"
+  | "district";
+
+export interface Tile {
+  terrain: TerrainId;
+  hills: boolean;
+  mountain: boolean;
+  feature: FeatureId | null;
+  river: boolean;
+  resource: string | null;
+  improvement: ImprovementId | null;
+  pillaged: boolean;
+  /** Owning player id, or -1. */
+  owner: number;
+  /** City id whose territory this tile is in, or -1. */
+  cityId: number;
+  district: string | null;
+  /** Landmass / water body id from map generation. */
+  area: number;
+}
+
+export interface GameMap {
+  width: number;
+  height: number;
+  wrapX: boolean;
+  tiles: Tile[];
+}
+
+export interface Ideology {
+  /** -1 insular .. +1 extroverted */
+  outlook: number;
+  /** -1 defensive .. +1 offensive */
+  posture: number;
+}
+
+export interface ResearchState {
+  current: string | null;
+  progress: Record<string, number>;
+  known: Record<string, true>;
+}
+
+/** Per-turn economic snapshot of a player, recomputed every world turn. Read by UI, AI and the simulator. */
+export interface PlayerStats {
+  yields: Yields;
+  goodsProduced: number;
+  goodsQuality: number;
+  referenceQuality: number;
+  consumedQuality: number;
+  goodsHome: number;
+  goodsImported: number;
+  goodsExported: number;
+  goodsPerCitizen: number;
+  goodsAmenityPerCitizen: number;
+  gdp: number;
+  tradeScience: number;
+  tradeGoldEarned: number;
+  tradeGoldPaid: number;
+  /** Science-equivalent saved by diffusion discounts this turn (tech + civic). */
+  diffusionSaved: number;
+  /** diffusionSaved split by the partner that provided it. */
+  diffusionFrom: Record<string, number>;
+  totalPop: number;
+  cities: number;
+  avgAmenityBalance: number;
+  migrantsIn: number;
+  migrantsOut: number;
+  score: number;
+}
+
+export interface Player {
+  id: number;
+  name: string;
+  civId: string;
+  color: number;
+  isHuman: boolean;
+  alive: boolean;
+  ideology: Ideology;
+  gold: number;
+  faith: number;
+  tech: ResearchState;
+  civics: ResearchState;
+  government: string;
+  /** Turns left in a sideways government transition (production and science pause). */
+  governmentTransition: number;
+  /** Empire setting: share of the civilian goods pool offered for export. */
+  exportShare: number;
+  mood: number;
+  /** Ids of players this player has met. */
+  met: number[];
+  /** Players this player grants open borders to. */
+  openBordersTo: number[];
+  atWarWith: number[];
+  /** Ended turn this round (for simultaneous turns / hotseat). */
+  endedTurn: boolean;
+  /** Market dominance running totals. */
+  exportTotals: Record<string, number>;
+  domesticTotal: number;
+  capitalCityId: number;
+  originalCapitalTile: number;
+  stats: PlayerStats;
+  /** Fog of war: 1 where this player has ever seen the tile. */
+  explored: number[];
+  /** AI-only knobs (also used by the simulator for experiments). */
+  ai: {
+    refuseTrade: boolean;
+    tradeWillingness: number;
+  };
+}
+
+export type BuildKind = "unit" | "building" | "district";
+export interface BuildItem {
+  kind: BuildKind;
+  id: string;
+}
+
+export interface CityYieldBreakdown {
+  yields: Yields;
+  goods: number;
+  housing: number;
+  amenitySupply: number;
+  amenityDemand: number;
+  amenityBalance: number;
+  attraction: number;
+  foodSurplus: number;
+  growthNeeded: number;
+}
+
+export interface City {
+  id: number;
+  owner: number;
+  originalOwner: number;
+  name: string;
+  tile: number;
+  pop: number;
+  food: number;
+  productionStored: number;
+  queue: BuildItem[];
+  buildings: string[];
+  /** District id -> tile index. */
+  districts: Record<string, number>;
+  borderProgress: number;
+  tilesAcquired: number;
+  loyalty: number;
+  declinePoints: number;
+  migrationPoints: number;
+  foundedTurn: number;
+  isOriginalCapital: boolean;
+  workedTiles: number[];
+  last: CityYieldBreakdown;
+}
+
+export interface Unit {
+  id: number;
+  owner: number;
+  type: string;
+  tile: number;
+  moves: number;
+  hp: number;
+  charges: number;
+  /** Automation: the engine/AI picks targets for this unit. */
+  automated: boolean;
+  /** Destination for multi-turn moves. */
+  target: number;
+}
+
+export interface TradeAgreement {
+  a: number;
+  b: number;
+  sinceTurn: number;
+  /** Last turn's flows, for previews and metrics: index 0 is side a, 1 is side b. */
+  last?: { science: [number, number]; gold: [number, number]; goods: [number, number] };
+}
+
+export interface TradeProposal {
+  from: number;
+  to: number;
+  turn: number;
+}
+
+export interface GameEvent {
+  turn: number;
+  player: number;
+  kind: string;
+  text: string;
+  tile?: number;
+}
+
+export interface GameSettings {
+  seed: number;
+  mapSize: string;
+  numPlayers: number;
+  /** Civ ids by seat; empty entries are picked randomly. */
+  civs: (string | null)[];
+  humans: number[];
+  maxTurns: number;
+}
+
+export interface GameState {
+  version: number;
+  settings: GameSettings;
+  balance: Balance;
+  rng: number;
+  turn: number;
+  map: GameMap;
+  players: Player[];
+  cities: City[];
+  units: Unit[];
+  nextCityId: number;
+  nextUnitId: number;
+  trade: TradeAgreement[];
+  proposals: TradeProposal[];
+  events: GameEvent[];
+  winner: { player: number; kind: string } | null;
+}
+
+export function emptyYields(): Yields {
+  return { food: 0, production: 0, gold: 0, science: 0, culture: 0, faith: 0 };
+}
+
+export function addYields(a: Yields, b: Partial<Yields>, mult = 1): Yields {
+  for (const k of YIELD_TYPES) a[k] += (b[k] ?? 0) * mult;
+  return a;
+}

@@ -1,0 +1,10 @@
+{
+  "default (sci .05, diff .08/.25)": {},
+  "low trade (sci .03, diff .04/.12)": { "trade": { "routeScienceRate": 0.03, "techDiffusionPerPartner": 0.04, "techDiffusionMax": 0.12, "civicDiffusionPerPartner": 0.04, "civicDiffusionMax": 0.12 } },
+  "leader-favoring (sci .08, diff .05/.15)": { "trade": { "routeScienceRate": 0.08, "techDiffusionPerPartner": 0.05, "techDiffusionMax": 0.15, "civicDiffusionPerPartner": 0.05, "civicDiffusionMax": 0.15 } },
+  "laggard-favoring (sci .03, diff .15/.45)": { "trade": { "routeScienceRate": 0.03, "techDiffusionPerPartner": 0.15, "techDiffusionMax": 0.45, "civicDiffusionPerPartner": 0.15, "civicDiffusionMax": 0.45 } },
+  "self-weight .5 (equal science)": { "trade": { "routeScienceSelfWeight": 0.5 } },
+  "self-weight .9 (strong gets more)": { "trade": { "routeScienceSelfWeight": 0.9 } },
+  "no comparison (weight 0)": { "goods": { "comparisonWeight": 0 } },
+  "full comparison (weight 1)": { "goods": { "comparisonWeight": 1 } }
+}

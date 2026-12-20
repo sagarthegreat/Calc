@@ -1,0 +1,978 @@
+[
+  {
+    "name": "default (sci .05, diff .08/.25)",
+    "games": 60,
+    "lead": [
+      {
+        "turn": 50,
+        "scoreRatio": 1.1857000236515718,
+        "techGap": 0.38099206349206344,
+        "techRatio": 1.0584281811636858,
+        "sciRatio": 1.3303387188584384,
+        "popRatio": 1.3778362082846554,
+        "sciCv": 0.2017909179046978
+      },
+      {
+        "turn": 100,
+        "scoreRatio": 1.178990361269339,
+        "techGap": 1.338531746031746,
+        "techRatio": 1.084472755894132,
+        "sciRatio": 1.3875760201899676,
+        "popRatio": 1.3195740559560616,
+        "sciCv": 0.24323334847135802
+      },
+      {
+        "turn": 150,
+        "scoreRatio": 1.1622072398002325,
+        "techGap": 1.6144841269841268,
+        "techRatio": 1.066995262518144,
+        "sciRatio": 1.3664035439049147,
+        "popRatio": 1.2711746430609554,
+        "sciCv": 0.24967826316608638
+      },
+      {
+        "turn": 200,
+        "scoreRatio": 1.1759298054475908,
+        "techGap": 1.6170634920634919,
+        "techRatio": 1.0513411789433376,
+        "sciRatio": 1.2483010915766113,
+        "popRatio": 1.2837622417917112,
+        "sciCv": 0.17910777361629296
+      },
+      {
+        "turn": 250,
+        "scoreRatio": 1.208743062507516,
+        "techGap": 1.4025793650793654,
+        "techRatio": 1.037145679277201,
+        "sciRatio": 1.2251643228399012,
+        "popRatio": 1.2552102879654181,
+        "sciCv": 0.16163383856863334
+      }
+    ],
+    "leadGrewShare": 0.6666666666666666,
+    "leaderPersistence": 0.6333333333333333,
+    "refusal": {
+      "pairs": 30,
+      "paysOffShare": 0.43333333333333335,
+      "paysOffTechShare": 0,
+      "paysOffAbsShare": 0.4666666666666667,
+      "meanAbsScoreDelta": -3.966666666666667,
+      "othersScoreDelta": 0.29444444444444445,
+      "meanSciDelta": -0.2091829010323573,
+      "meanShareDelta": -0.0023114651707772126,
+      "meanTechDelta": -4.633333333333334,
+      "meanRankDelta": -0.16666666666666666,
+      "byCivs": {
+        "4": {
+          "n": 6,
+          "paysOff": 5
+        },
+        "5": {
+          "n": 6,
+          "paysOff": 1
+        },
+        "6": {
+          "n": 6,
+          "paysOff": 2
+        },
+        "7": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "8": {
+          "n": 6,
+          "paysOff": 2
+        }
+      }
+    },
+    "split": {
+      "strongSci": 425172.42257942253,
+      "strongGold": 257963.16970560423,
+      "strongDiff": 139367.50280815538,
+      "weakSci": 370295.4690229361,
+      "weakGold": 30159.930154028585,
+      "weakDiff": 726218.5952326314,
+      "leaderSci": 153532.19047250846,
+      "leaderGold": 115173.5080877271,
+      "leaderDiff": 44977.45993995464,
+      "laggardSci": 98112.41685379599,
+      "laggardGold": -5853.940308330509,
+      "laggardDiff": 192145.64632450163,
+      "leaderBaseSci": 690179.2695,
+      "laggardBaseSci": 385000.01599999995,
+      "strongTotal": 822503.0950931822,
+      "weakTotal": 1126673.994409596,
+      "strongToWeak": 0.7300275848864278,
+      "weakDiffShare": 0.6445685254439437
+    },
+    "pacing": {
+      "techsAt100": 16.094801587301585,
+      "techsAt200": 32.04960317460318,
+      "techsFinal": 38.1640873015873,
+      "avgPopFinal": 89.19904761904762,
+      "avgCitiesFinal": 8.857301587301587,
+      "flipsPerGame": 0.1,
+      "crossBorderMigrantsPerGame": 45.733333333333334,
+      "goodsCityShare": 0.2952035930442403,
+      "avgGoodsPerCitizen": 0.3056309831041937,
+      "avgAmenityBalance": 1.0422466103174413,
+      "avgPartners": 3.6322196825396826,
+      "eliminationsPerGame": 0,
+      "medianMsPerGame": 1315.5
+    }
+  },
+  {
+    "name": "low trade (sci .03, diff .04/.12)",
+    "games": 60,
+    "lead": [
+      {
+        "turn": 50,
+        "scoreRatio": 1.191824175957998,
+        "techGap": 0.5167063492063492,
+        "techRatio": 1.0803555808201908,
+        "sciRatio": 1.3258109371831466,
+        "popRatio": 1.3843985782709467,
+        "sciCv": 0.20105990214980934
+      },
+      {
+        "turn": 100,
+        "scoreRatio": 1.1924622361396084,
+        "techGap": 1.9916269841269838,
+        "techRatio": 1.1315625842686043,
+        "sciRatio": 1.3756939589244332,
+        "popRatio": 1.3067699635652033,
+        "sciCv": 0.24070972685354744
+      },
+      {
+        "turn": 150,
+        "scoreRatio": 1.1714607053606039,
+        "techGap": 1.9647222222222225,
+        "techRatio": 1.0851634816550573,
+        "sciRatio": 1.367585592395147,
+        "popRatio": 1.2769591672398228,
+        "sciCv": 0.24793066659135093
+      },
+      {
+        "turn": 200,
+        "scoreRatio": 1.182947311558928,
+        "techGap": 2.1369841269841268,
+        "techRatio": 1.0712865106677145,
+        "sciRatio": 1.255977248834809,
+        "popRatio": 1.2768783060404503,
+        "sciCv": 0.17986805916425047
+      },
+      {
+        "turn": 250,
+        "scoreRatio": 1.2215238345920851,
+        "techGap": 2.179007936507937,
+        "techRatio": 1.0607955670013836,
+        "sciRatio": 1.2358285737761137,
+        "popRatio": 1.2603033164662536,
+        "sciCv": 0.16988561375006553
+      }
+    ],
+    "leadGrewShare": 0.5666666666666667,
+    "leaderPersistence": 0.5666666666666667,
+    "refusal": {
+      "pairs": 30,
+      "paysOffShare": 0.4666666666666667,
+      "paysOffTechShare": 0,
+      "paysOffAbsShare": 0.4666666666666667,
+      "meanAbsScoreDelta": 2.566666666666667,
+      "othersScoreDelta": -1.43968253968254,
+      "meanSciDelta": -0.1350762526443342,
+      "meanShareDelta": 0.0023714218144245667,
+      "meanTechDelta": -2.5,
+      "meanRankDelta": 0.13333333333333333,
+      "byCivs": {
+        "4": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "5": {
+          "n": 6,
+          "paysOff": 1
+        },
+        "6": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "7": {
+          "n": 6,
+          "paysOff": 2
+        },
+        "8": {
+          "n": 6,
+          "paysOff": 5
+        }
+      }
+    },
+    "split": {
+      "strongSci": 251456.90517231787,
+      "strongGold": 265560.18516569055,
+      "strongDiff": 67522.56420604434,
+      "weakSci": 219152.52666850144,
+      "weakGold": 31836.733520250174,
+      "weakDiff": 313631.8759433669,
+      "leaderSci": 90712.24625880839,
+      "leaderGold": 117645.77289774962,
+      "leaderDiff": 20674.551237230084,
+      "laggardSci": 57820.33176547459,
+      "laggardGold": -222.47634476101985,
+      "laggardDiff": 77248.72089453341,
+      "leaderBaseSci": 682810.82625,
+      "laggardBaseSci": 379409.51025000005,
+      "strongTotal": 584539.6545440528,
+      "weakTotal": 564621.1361321185,
+      "strongToWeak": 1.035277670525025,
+      "weakDiffShare": 0.5554731409664738
+    },
+    "pacing": {
+      "techsAt100": 15.308373015873014,
+      "techsAt200": 30.229682539682532,
+      "techsFinal": 36.08765873015873,
+      "avgPopFinal": 89.81746031746032,
+      "avgCitiesFinal": 8.853174603174603,
+      "flipsPerGame": 0.06666666666666667,
+      "crossBorderMigrantsPerGame": 39.43333333333333,
+      "goodsCityShare": 0.3090433452608231,
+      "avgGoodsPerCitizen": 0.32097615787518924,
+      "avgAmenityBalance": 1.0889803812797125,
+      "avgPartners": 3.6253523809523807,
+      "eliminationsPerGame": 0,
+      "medianMsPerGame": 1350.5
+    }
+  },
+  {
+    "name": "leader-favoring (sci .08, diff .05/.15)",
+    "games": 60,
+    "lead": [
+      {
+        "turn": 50,
+        "scoreRatio": 1.1869180610920909,
+        "techGap": 0.3643253968253968,
+        "techRatio": 1.0557139384657035,
+        "sciRatio": 1.327115501634367,
+        "popRatio": 1.3763074526995995,
+        "sciCv": 0.19957641396116796
+      },
+      {
+        "turn": 100,
+        "scoreRatio": 1.1835759953754907,
+        "techGap": 1.7255555555555555,
+        "techRatio": 1.1079837519332403,
+        "sciRatio": 1.35689841058716,
+        "popRatio": 1.3205934095274279,
+        "sciCv": 0.23325015164194798
+      },
+      {
+        "turn": 150,
+        "scoreRatio": 1.1667260615525685,
+        "techGap": 2.0494841269841273,
+        "techRatio": 1.0834444860684889,
+        "sciRatio": 1.3432902845159551,
+        "popRatio": 1.2638374578438138,
+        "sciCv": 0.23949237131046128
+      },
+      {
+        "turn": 200,
+        "scoreRatio": 1.1800232356156644,
+        "techGap": 2.038174603174603,
+        "techRatio": 1.0631847621308652,
+        "sciRatio": 1.2360799140193837,
+        "popRatio": 1.2781835670047603,
+        "sciCv": 0.1710220285316109
+      },
+      {
+        "turn": 250,
+        "scoreRatio": 1.2138270920963508,
+        "techGap": 2.038095238095238,
+        "techRatio": 1.0529103103862076,
+        "sciRatio": 1.230219340760511,
+        "popRatio": 1.2541803297734262,
+        "sciCv": 0.16476859171731142
+      }
+    ],
+    "leadGrewShare": 0.6666666666666666,
+    "leaderPersistence": 0.7333333333333333,
+    "refusal": {
+      "pairs": 30,
+      "paysOffShare": 0.36666666666666664,
+      "paysOffTechShare": 0,
+      "paysOffAbsShare": 0.3,
+      "meanAbsScoreDelta": -5.266666666666667,
+      "othersScoreDelta": 0.35857142857142854,
+      "meanSciDelta": -0.28881867614583095,
+      "meanShareDelta": -0.0031767231835732883,
+      "meanTechDelta": -5,
+      "meanRankDelta": -0.16666666666666666,
+      "byCivs": {
+        "4": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "5": {
+          "n": 6,
+          "paysOff": 1
+        },
+        "6": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "7": {
+          "n": 6,
+          "paysOff": 2
+        },
+        "8": {
+          "n": 6,
+          "paysOff": 2
+        }
+      }
+    },
+    "split": {
+      "strongSci": 681012.3382274471,
+      "strongGold": 253615.81938614754,
+      "strongDiff": 98442.80143813582,
+      "weakSci": 591769.0749790352,
+      "weakGold": 24310.07097712091,
+      "weakDiff": 466143.59948182147,
+      "leaderSci": 244778.13916925667,
+      "leaderGold": 119341.79030138304,
+      "leaderDiff": 32195.144878309635,
+      "laggardSci": 156952.56482468502,
+      "laggardGold": -4107.216132134563,
+      "laggardDiff": 116274.9541842382,
+      "leaderBaseSci": 688990.7485000001,
+      "laggardBaseSci": 382724.0277500001,
+      "strongTotal": 1033070.9590517305,
+      "weakTotal": 1082222.7454379776,
+      "strongToWeak": 0.9545825602045027,
+      "weakDiffShare": 0.43072796376421774
+    },
+    "pacing": {
+      "techsAt100": 16.24111111111111,
+      "techsAt200": 32.42849206349206,
+      "techsFinal": 38.62857142857142,
+      "avgPopFinal": 87.55321428571428,
+      "avgCitiesFinal": 8.868690476190476,
+      "flipsPerGame": 0.1,
+      "crossBorderMigrantsPerGame": 44.333333333333336,
+      "goodsCityShare": 0.2885233533728847,
+      "avgGoodsPerCitizen": 0.29964577177338786,
+      "avgAmenityBalance": 1.0162990908513323,
+      "avgPartners": 3.6392768253968257,
+      "eliminationsPerGame": 0,
+      "medianMsPerGame": 1433.5
+    }
+  },
+  {
+    "name": "laggard-favoring (sci .03, diff .15/.45)",
+    "games": 60,
+    "lead": [
+      {
+        "turn": 50,
+        "scoreRatio": 1.1794415787932995,
+        "techGap": 0.30726190476190474,
+        "techRatio": 1.046896202179876,
+        "sciRatio": 1.319323312902777,
+        "popRatio": 1.3797642787683142,
+        "sciCv": 0.1973857173349363
+      },
+      {
+        "turn": 100,
+        "scoreRatio": 1.1631039504089282,
+        "techGap": 0.9020238095238097,
+        "techRatio": 1.0554776849901557,
+        "sciRatio": 1.3868846724984292,
+        "popRatio": 1.3040838760461593,
+        "sciCv": 0.2427796423743965
+      },
+      {
+        "turn": 150,
+        "scoreRatio": 1.1489306528811511,
+        "techGap": 0.9843650793650794,
+        "techRatio": 1.039865143760488,
+        "sciRatio": 1.3516215378894432,
+        "popRatio": 1.2647443990656455,
+        "sciCv": 0.2428576311789609
+      },
+      {
+        "turn": 200,
+        "scoreRatio": 1.160866228066378,
+        "techGap": 0.9373015873015871,
+        "techRatio": 1.0291842736601093,
+        "sciRatio": 1.2784889000391026,
+        "popRatio": 1.267932441316893,
+        "sciCv": 0.18807745272187393
+      },
+      {
+        "turn": 250,
+        "scoreRatio": 1.191536776209965,
+        "techGap": 0.7376587301587304,
+        "techRatio": 1.019029416522111,
+        "sciRatio": 1.2400860698053102,
+        "popRatio": 1.2634995207267576,
+        "sciCv": 0.17588781497572342
+      }
+    ],
+    "leadGrewShare": 0.6333333333333333,
+    "leaderPersistence": 0.6666666666666666,
+    "refusal": {
+      "pairs": 30,
+      "paysOffShare": 0.4,
+      "paysOffTechShare": 0,
+      "paysOffAbsShare": 0.3333333333333333,
+      "meanAbsScoreDelta": -6.066666666666666,
+      "othersScoreDelta": -1.0938888888888887,
+      "meanSciDelta": -0.13759837907710706,
+      "meanShareDelta": -0.00300268651784051,
+      "meanTechDelta": -5.533333333333333,
+      "meanRankDelta": -0.1,
+      "byCivs": {
+        "4": {
+          "n": 6,
+          "paysOff": 4
+        },
+        "5": {
+          "n": 6,
+          "paysOff": 0
+        },
+        "6": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "7": {
+          "n": 6,
+          "paysOff": 2
+        },
+        "8": {
+          "n": 6,
+          "paysOff": 3
+        }
+      }
+    },
+    "split": {
+      "strongSci": 256536.64982739763,
+      "strongGold": 248569.02468410064,
+      "strongDiff": 340784.26701843913,
+      "weakSci": 222643.95724870928,
+      "weakGold": 45866.05577775504,
+      "weakDiff": 1199926.3351581732,
+      "leaderSci": 93733.00480022057,
+      "leaderGold": 112949.59871010306,
+      "leaderDiff": 110803.1492341363,
+      "laggardSci": 59219.97986227301,
+      "laggardGold": 5941.771437240051,
+      "laggardDiff": 357824.3086248561,
+      "leaderBaseSci": 694305.0745000001,
+      "laggardBaseSci": 383573.6365,
+      "strongTotal": 845889.9415299374,
+      "weakTotal": 1468436.3481846375,
+      "strongToWeak": 0.5760480817406035,
+      "weakDiffShare": 0.8171456233983779
+    },
+    "pacing": {
+      "techsAt100": 16.631309523809524,
+      "techsAt200": 32.89603174603175,
+      "techsFinal": 39.22900793650793,
+      "avgPopFinal": 89.0854761904762,
+      "avgCitiesFinal": 8.903095238095238,
+      "flipsPerGame": 0.2,
+      "crossBorderMigrantsPerGame": 55.86666666666667,
+      "goodsCityShare": 0.2888185435223202,
+      "avgGoodsPerCitizen": 0.2987608720391124,
+      "avgAmenityBalance": 1.0575755927912818,
+      "avgPartners": 3.6660301587301585,
+      "eliminationsPerGame": 0,
+      "medianMsPerGame": 1323
+    }
+  },
+  {
+    "name": "self-weight .5 (equal science)",
+    "games": 60,
+    "lead": [
+      {
+        "turn": 50,
+        "scoreRatio": 1.1851753844826407,
+        "techGap": 0.38099206349206344,
+        "techRatio": 1.0584281811636858,
+        "sciRatio": 1.322069584304108,
+        "popRatio": 1.377966829977777,
+        "sciCv": 0.19730847982843727
+      },
+      {
+        "turn": 100,
+        "scoreRatio": 1.1804148845824933,
+        "techGap": 1.3315873015873014,
+        "techRatio": 1.0838052354867458,
+        "sciRatio": 1.3652646657490837,
+        "popRatio": 1.3250801141187374,
+        "sciCv": 0.23074811551530922
+      },
+      {
+        "turn": 150,
+        "scoreRatio": 1.1573633337913674,
+        "techGap": 1.455079365079365,
+        "techRatio": 1.0605549176153022,
+        "sciRatio": 1.345680744129704,
+        "popRatio": 1.2647089329373056,
+        "sciCv": 0.2342895585681391
+      },
+      {
+        "turn": 200,
+        "scoreRatio": 1.1757417030862167,
+        "techGap": 1.5057539682539682,
+        "techRatio": 1.0475418241899432,
+        "sciRatio": 1.2255537892216775,
+        "popRatio": 1.2862826332892843,
+        "sciCv": 0.16473727200022506
+      },
+      {
+        "turn": 250,
+        "scoreRatio": 1.2151005432471205,
+        "techGap": 1.2805158730158732,
+        "techRatio": 1.033721058261852,
+        "sciRatio": 1.2211406167430456,
+        "popRatio": 1.2645015073645245,
+        "sciCv": 0.1563225228495523
+      }
+    ],
+    "leadGrewShare": 0.7333333333333333,
+    "leaderPersistence": 0.6,
+    "refusal": {
+      "pairs": 30,
+      "paysOffShare": 0.43333333333333335,
+      "paysOffTechShare": 0,
+      "paysOffAbsShare": 0.4666666666666667,
+      "meanAbsScoreDelta": -4.466666666666667,
+      "othersScoreDelta": 0.07825396825396827,
+      "meanSciDelta": -0.21559557286764067,
+      "meanShareDelta": -0.002261712041533506,
+      "meanTechDelta": -4.7,
+      "meanRankDelta": -0.1,
+      "byCivs": {
+        "4": {
+          "n": 6,
+          "paysOff": 5
+        },
+        "5": {
+          "n": 6,
+          "paysOff": 1
+        },
+        "6": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "7": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "8": {
+          "n": 6,
+          "paysOff": 1
+        }
+      }
+    },
+    "split": {
+      "strongSci": 395470.7774708138,
+      "strongGold": 267490.9123159923,
+      "strongDiff": 143023.01648658118,
+      "weakSci": 396188.59714890335,
+      "weakGold": 23190.295684648692,
+      "weakDiff": 717723.2939735256,
+      "leaderSci": 140354.75089248153,
+      "leaderGold": 126226.28490613315,
+      "leaderDiff": 41560.32990353284,
+      "laggardSci": 109092.63474384698,
+      "laggardGold": -5259.885181213964,
+      "laggardDiff": 191535.63324685543,
+      "leaderBaseSci": 693275.0740000001,
+      "laggardBaseSci": 387303.179,
+      "strongTotal": 805984.7062733872,
+      "weakTotal": 1137102.1868070776,
+      "strongToWeak": 0.7088058712968879,
+      "weakDiffShare": 0.6311862753415807
+    },
+    "pacing": {
+      "techsAt100": 16.101746031746032,
+      "techsAt200": 32.02757936507937,
+      "techsFinal": 38.219484126984135,
+      "avgPopFinal": 89.3699603174603,
+      "avgCitiesFinal": 8.850039682539682,
+      "flipsPerGame": 0.1,
+      "crossBorderMigrantsPerGame": 45.46666666666667,
+      "goodsCityShare": 0.2956088547105204,
+      "avgGoodsPerCitizen": 0.30521564007640134,
+      "avgAmenityBalance": 1.0425218257043303,
+      "avgPartners": 3.626074920634921,
+      "eliminationsPerGame": 0,
+      "medianMsPerGame": 1383
+    }
+  },
+  {
+    "name": "self-weight .9 (strong gets more)",
+    "games": 60,
+    "lead": [
+      {
+        "turn": 50,
+        "scoreRatio": 1.185455100990886,
+        "techGap": 0.3768253968253968,
+        "techRatio": 1.057799673868512,
+        "sciRatio": 1.3350595672628516,
+        "popRatio": 1.3778362082846554,
+        "sciCv": 0.20436776165278278
+      },
+      {
+        "turn": 100,
+        "scoreRatio": 1.1796748836344313,
+        "techGap": 1.421984126984127,
+        "techRatio": 1.0896394132465503,
+        "sciRatio": 1.389940345488323,
+        "popRatio": 1.314717677946374,
+        "sciCv": 0.24839928809299117
+      },
+      {
+        "turn": 150,
+        "scoreRatio": 1.1602957144645945,
+        "techGap": 1.6289682539682542,
+        "techRatio": 1.0673967270710374,
+        "sciRatio": 1.3727722168562624,
+        "popRatio": 1.268758900168256,
+        "sciCv": 0.25108658876792506
+      },
+      {
+        "turn": 200,
+        "scoreRatio": 1.1787089385469374,
+        "techGap": 1.5487698412698414,
+        "techRatio": 1.0491385597199736,
+        "sciRatio": 1.2485760042001985,
+        "popRatio": 1.280221949122343,
+        "sciCv": 0.18083719685201027
+      },
+      {
+        "turn": 250,
+        "scoreRatio": 1.20968959063547,
+        "techGap": 1.471785714285714,
+        "techRatio": 1.0388750845973875,
+        "sciRatio": 1.2395712297519597,
+        "popRatio": 1.2549256801447994,
+        "sciCv": 0.16893518299057494
+      }
+    ],
+    "leadGrewShare": 0.7,
+    "leaderPersistence": 0.6666666666666666,
+    "refusal": {
+      "pairs": 30,
+      "paysOffShare": 0.3333333333333333,
+      "paysOffTechShare": 0,
+      "paysOffAbsShare": 0.4,
+      "meanAbsScoreDelta": -8.333333333333334,
+      "othersScoreDelta": -0.38126984126984126,
+      "meanSciDelta": -0.2129113824968255,
+      "meanShareDelta": -0.004190092254679095,
+      "meanTechDelta": -4.733333333333333,
+      "meanRankDelta": -0.3,
+      "byCivs": {
+        "4": {
+          "n": 6,
+          "paysOff": 4
+        },
+        "5": {
+          "n": 6,
+          "paysOff": 0
+        },
+        "6": {
+          "n": 6,
+          "paysOff": 2
+        },
+        "7": {
+          "n": 6,
+          "paysOff": 2
+        },
+        "8": {
+          "n": 6,
+          "paysOff": 2
+        }
+      }
+    },
+    "split": {
+      "strongSci": 442049.9508368593,
+      "strongGold": 269301.62426488055,
+      "strongDiff": 144489.1020753585,
+      "weakSci": 355705.01624448074,
+      "weakGold": 21293.059806568246,
+      "weakDiff": 719842.4884829449,
+      "leaderSci": 160252.10848505824,
+      "leaderGold": 118505.52377852738,
+      "leaderDiff": 45023.00236578229,
+      "laggardSci": 92758.79670003768,
+      "laggardGold": -6784.530885962488,
+      "laggardDiff": 189240.74936360592,
+      "leaderBaseSci": 685558.15475,
+      "laggardBaseSci": 384374.4895000001,
+      "strongTotal": 855840.6771770983,
+      "weakTotal": 1096840.5645339938,
+      "strongToWeak": 0.780278104995791,
+      "weakDiffShare": 0.6562872597520851
+    },
+    "pacing": {
+      "techsAt100": 16.07801587301587,
+      "techsAt200": 31.98456349206349,
+      "techsFinal": 38.19488095238095,
+      "avgPopFinal": 89.87003968253966,
+      "avgCitiesFinal": 8.843174603174605,
+      "flipsPerGame": 0.1,
+      "crossBorderMigrantsPerGame": 42.766666666666666,
+      "goodsCityShare": 0.29554754497481694,
+      "avgGoodsPerCitizen": 0.306974158599047,
+      "avgAmenityBalance": 1.0528229944138432,
+      "avgPartners": 3.6350022222222225,
+      "eliminationsPerGame": 0,
+      "medianMsPerGame": 1290
+    }
+  },
+  {
+    "name": "no comparison (weight 0)",
+    "games": 60,
+    "lead": [
+      {
+        "turn": 50,
+        "scoreRatio": 1.1859825843579737,
+        "techGap": 0.38099206349206344,
+        "techRatio": 1.0584281811636858,
+        "sciRatio": 1.3312442249194871,
+        "popRatio": 1.3791370212927854,
+        "sciCv": 0.20266995653643147
+      },
+      {
+        "turn": 100,
+        "scoreRatio": 1.1799617505542657,
+        "techGap": 1.3371428571428572,
+        "techRatio": 1.0844366467035238,
+        "sciRatio": 1.3806438176445275,
+        "popRatio": 1.323064436554354,
+        "sciCv": 0.24017965607597971
+      },
+      {
+        "turn": 150,
+        "scoreRatio": 1.1638277074203514,
+        "techGap": 1.5334523809523808,
+        "techRatio": 1.0636715341470249,
+        "sciRatio": 1.3578785383601506,
+        "popRatio": 1.2710811401687736,
+        "sciCv": 0.24008928132965524
+      },
+      {
+        "turn": 200,
+        "scoreRatio": 1.1735300949805774,
+        "techGap": 1.5556349206349203,
+        "techRatio": 1.0492890382340605,
+        "sciRatio": 1.2344755150336895,
+        "popRatio": 1.2715217390240166,
+        "sciCv": 0.16724323790079146
+      },
+      {
+        "turn": 250,
+        "scoreRatio": 1.1895154261156826,
+        "techGap": 1.3382936507936507,
+        "techRatio": 1.035213597196217,
+        "sciRatio": 1.2167451720070208,
+        "popRatio": 1.2287530471739707,
+        "sciCv": 0.15205813383977274
+      }
+    ],
+    "leadGrewShare": 0.5333333333333333,
+    "leaderPersistence": 0.6,
+    "refusal": {
+      "pairs": 30,
+      "paysOffShare": 0.23333333333333334,
+      "paysOffTechShare": 0,
+      "paysOffAbsShare": 0.3,
+      "meanAbsScoreDelta": -9.833333333333334,
+      "othersScoreDelta": 0.008492063492063528,
+      "meanSciDelta": -0.23014684234360272,
+      "meanShareDelta": -0.005406418824292935,
+      "meanTechDelta": -4.9,
+      "meanRankDelta": -0.5,
+      "byCivs": {
+        "4": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "5": {
+          "n": 6,
+          "paysOff": 0
+        },
+        "6": {
+          "n": 6,
+          "paysOff": 1
+        },
+        "7": {
+          "n": 6,
+          "paysOff": 2
+        },
+        "8": {
+          "n": 6,
+          "paysOff": 1
+        }
+      }
+    },
+    "split": {
+      "strongSci": 430642.6737265762,
+      "strongGold": 257581.4503987005,
+      "strongDiff": 139542.6201884314,
+      "weakSci": 377542.1705312896,
+      "weakGold": 39188.959048236116,
+      "weakDiff": 740772.3489984149,
+      "leaderSci": 155101.49876146228,
+      "leaderGold": 115196.53326815646,
+      "leaderDiff": 43737.767301372216,
+      "laggardSci": 101658.22256706074,
+      "laggardGold": -3194.5020961009272,
+      "laggardDiff": 197197.1770837057,
+      "leaderBaseSci": 693884.66175,
+      "laggardBaseSci": 397211.3525000001,
+      "strongTotal": 827766.744313708,
+      "weakTotal": 1157503.4785779407,
+      "strongToWeak": 0.715131107278111,
+      "weakDiffShare": 0.6399741881626967
+    },
+    "pacing": {
+      "techsAt100": 16.096190476190475,
+      "techsAt200": 32.14436507936508,
+      "techsFinal": 38.39503968253968,
+      "avgPopFinal": 91.65797619047619,
+      "avgCitiesFinal": 8.854206349206349,
+      "flipsPerGame": 0.13333333333333333,
+      "crossBorderMigrantsPerGame": 47.766666666666666,
+      "goodsCityShare": 0.29125718093637903,
+      "avgGoodsPerCitizen": 0.2981673844689684,
+      "avgAmenityBalance": 1.1288247984719073,
+      "avgPartners": 3.6340304761904774,
+      "eliminationsPerGame": 0,
+      "medianMsPerGame": 1389.5
+    }
+  },
+  {
+    "name": "full comparison (weight 1)",
+    "games": 60,
+    "lead": [
+      {
+        "turn": 50,
+        "scoreRatio": 1.1857000236515718,
+        "techGap": 0.38099206349206344,
+        "techRatio": 1.0584281811636858,
+        "sciRatio": 1.3303387188584384,
+        "popRatio": 1.3778362082846554,
+        "sciCv": 0.2017909179046978
+      },
+      {
+        "turn": 100,
+        "scoreRatio": 1.178482696416936,
+        "techGap": 1.3510317460317463,
+        "techRatio": 1.0853667265303335,
+        "sciRatio": 1.3871167857068236,
+        "popRatio": 1.3170561907566498,
+        "sciCv": 0.24306449068224237
+      },
+      {
+        "turn": 150,
+        "scoreRatio": 1.1648453501312512,
+        "techGap": 1.580674603174603,
+        "techRatio": 1.065676534970567,
+        "sciRatio": 1.3686270874966757,
+        "popRatio": 1.2757702433519804,
+        "sciCv": 0.2508702662614292
+      },
+      {
+        "turn": 200,
+        "scoreRatio": 1.1850661038151713,
+        "techGap": 1.5560714285714283,
+        "techRatio": 1.0492244680693772,
+        "sciRatio": 1.2492871974601454,
+        "popRatio": 1.2985336872175945,
+        "sciCv": 0.17771722068192386
+      },
+      {
+        "turn": 250,
+        "scoreRatio": 1.220317064916936,
+        "techGap": 1.4406746031746032,
+        "techRatio": 1.0381506859485408,
+        "sciRatio": 1.2385899929763384,
+        "popRatio": 1.2860915953774728,
+        "sciCv": 0.16792785961818074
+      }
+    ],
+    "leadGrewShare": 0.8,
+    "leaderPersistence": 0.7333333333333333,
+    "refusal": {
+      "pairs": 30,
+      "paysOffShare": 0.4666666666666667,
+      "paysOffTechShare": 0,
+      "paysOffAbsShare": 0.43333333333333335,
+      "meanAbsScoreDelta": -3.3,
+      "othersScoreDelta": -0.9849206349206349,
+      "meanSciDelta": -0.2016354653362658,
+      "meanShareDelta": -0.0012173752638326152,
+      "meanTechDelta": -4.6,
+      "meanRankDelta": 0,
+      "byCivs": {
+        "4": {
+          "n": 6,
+          "paysOff": 5
+        },
+        "5": {
+          "n": 6,
+          "paysOff": 0
+        },
+        "6": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "7": {
+          "n": 6,
+          "paysOff": 3
+        },
+        "8": {
+          "n": 6,
+          "paysOff": 3
+        }
+      }
+    },
+    "split": {
+      "strongSci": 422159.8418459541,
+      "strongGold": 261941.1444099271,
+      "strongDiff": 138732.53530737103,
+      "weakSci": 367452.5361360483,
+      "weakGold": 20205.442670983437,
+      "weakDiff": 713484.506601009,
+      "leaderSci": 151422.30509250268,
+      "leaderGold": 116578.27055822329,
+      "leaderDiff": 45139.69061481437,
+      "laggardSci": 96996.93501693454,
+      "laggardGold": -5145.469014875966,
+      "laggardDiff": 187273.00844170165,
+      "leaderBaseSci": 686196.30125,
+      "laggardBaseSci": 380330.907,
+      "strongTotal": 822833.5215632523,
+      "weakTotal": 1101142.4854080407,
+      "strongToWeak": 0.7472543585114165,
+      "weakDiffShare": 0.6479493036149807
+    },
+    "pacing": {
+      "techsAt100": 16.082301587301586,
+      "techsAt200": 31.94392857142857,
+      "techsFinal": 38.125992063492056,
+      "avgPopFinal": 88.29480158730158,
+      "avgCitiesFinal": 8.865634920634921,
+      "flipsPerGame": 0.13333333333333333,
+      "crossBorderMigrantsPerGame": 42.833333333333336,
+      "goodsCityShare": 0.2975781414249957,
+      "avgGoodsPerCitizen": 0.31007974252118886,
+      "avgAmenityBalance": 1.0057287040919265,
+      "avgPartners": 3.638211428571428,
+      "eliminationsPerGame": 0,
+      "medianMsPerGame": 1309.5
+    }
+  }
+]

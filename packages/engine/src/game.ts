@@ -1,0 +1,147 @@
+import { runAiTurn } from "./ai";
+import { makeBalance, type Balance, type DeepPartial } from "./balance";
+import { applyCommand, type Command, type CommandResult } from "./commands";
+import { CIVS, CIV_BY_ID } from "./content/civs";
+import { neighbors } from "./hex";
+import { generateMap, isLand } from "./mapgen";
+import { makeRng, random, shuffle } from "./rng";
+import { emptyStats, processWorldTurn } from "./turn";
+import type { GameSettings, GameState, Player } from "./types";
+import { createUnit } from "./units";
+
+export const STATE_VERSION = 1;
+
+export interface NewGameOptions extends Partial<GameSettings> {
+  seed: number;
+  balance?: DeepPartial<Balance>;
+}
+
+export function createGame(opts: NewGameOptions): GameState {
+  const balance = makeBalance(opts.balance);
+  const settings: GameSettings = {
+    seed: opts.seed,
+    mapSize: opts.mapSize ?? "small",
+    numPlayers: opts.numPlayers ?? 4,
+    civs: opts.civs ?? [],
+    humans: opts.humans ?? [],
+    maxTurns: opts.maxTurns ?? balance.victory.maxTurns,
+  };
+  const rng = makeRng(settings.seed);
+  const { map, starts } = generateMap(balance, settings.mapSize, settings.numPlayers, rng);
+
+  const pool = shuffle(rng, CIVS.map((c) => c.id).filter((id) => !settings.civs.includes(id)));
+  const players: Player[] = [];
+  for (let i = 0; i < settings.numPlayers; i++) {
+    const civId = settings.civs[i] ?? pool.pop()!;
+    const civ = CIV_BY_ID[civId];
+    const jitter = () => (random(rng) - 0.5) * 0.3;
+    players.push({
+      id: i,
+      name: civ.name,
+      civId,
+      color: civ.color,
+      isHuman: settings.humans.includes(i),
+      alive: true,
+      ideology: {
+        outlook: clamp(civ.ideology.outlook + jitter(), -1, 1),
+        posture: clamp(civ.ideology.posture + jitter(), -1, 1),
+      },
+      gold: balance.city.startingGold,
+      faith: 0,
+      tech: { current: null, progress: {}, known: {} },
+      civics: { current: null, progress: {}, known: {} },
+      government: "chiefdom",
+      governmentTransition: 0,
+      exportShare: balance.goods.defaultExportShare,
+      mood: balance.mood.base,
+      met: [],
+      openBordersTo: [],
+      atWarWith: [],
+      endedTurn: false,
+      exportTotals: {},
+      domesticTotal: 0,
+      capitalCityId: -1,
+      originalCapitalTile: starts[i],
+      stats: emptyStats(),
+      explored: new Array(map.tiles.length).fill(0),
+      ai: { refuseTrade: false, tradeWillingness: 0.85 + random(rng) * 0.15 },
+    });
+  }
+
+  const state: GameState = {
+    version: STATE_VERSION,
+    settings,
+    balance,
+    rng: rng.rng,
+    turn: 1,
+    map,
+    players,
+    cities: [],
+    units: [],
+    nextCityId: 1,
+    nextUnitId: 1,
+    trade: [],
+    proposals: [],
+    events: [],
+    winner: null,
+  };
+  for (const p of players) {
+    const s = starts[p.id];
+    createUnit(state, p.id, "settler", s);
+    const n = neighbors(map, s).find((v) => isLand(map.tiles[v]) && !map.tiles[v].mountain) ?? s;
+    createUnit(state, p.id, "warband", n);
+    createUnit(state, p.id, "scout", n);
+  }
+  return state;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+/** True once every living human has ended their turn. */
+export function allHumansDone(state: GameState): boolean {
+  return state.players.every((p) => !p.alive || !p.isHuman || p.endedTurn);
+}
+
+/**
+ * Apply a command; if it was the last human's endTurn, run the AI players and process the world turn.
+ * This is the entry point for clients (hotseat and simultaneous turns alike).
+ */
+export function submit(state: GameState, cmd: Command): CommandResult {
+  const res = applyCommand(state, cmd);
+  if (res.ok && cmd.type === "endTurn" && allHumansDone(state)) finishRound(state);
+  return res;
+}
+
+/** Run AI players, then the world turn. */
+export function finishRound(state: GameState): void {
+  for (const p of state.players) {
+    if (p.alive && !p.isHuman) {
+      runAiTurn(state, p.id);
+      p.endedTurn = true;
+    }
+  }
+  // Proposals to humans stay pending one turn; stale ones expire.
+  state.proposals = state.proposals.filter((x) => state.turn - x.turn < 2);
+  processWorldTurn(state);
+}
+
+/** Headless step: everyone is AI. */
+export function stepTurn(state: GameState): void {
+  finishRound(state);
+}
+
+export function cloneState(state: GameState): GameState {
+  return structuredClone(state);
+}
+
+export function saveGame(state: GameState): string {
+  return JSON.stringify(state);
+}
+
+export function loadGame(json: string): GameState {
+  const s = JSON.parse(json) as GameState;
+  if (s.version !== STATE_VERSION) throw new Error(`Unsupported save version ${s.version}`);
+  return s;
+}
