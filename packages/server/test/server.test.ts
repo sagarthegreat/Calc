@@ -126,4 +126,78 @@ describe("game server over WebSockets", () => {
     expect((await c.wait("error")).error).toMatch(/Join a game/);
     c.close();
   });
+
+  it("needs the server password to host, if one is set", async () => {
+    server = await startServer({ port: 0, host: "127.0.0.1", tickMs: 50, password: "pw" });
+    const c = new Sock(server.port);
+    await c.open();
+    c.send({ t: "create", name: "A", game: { numPlayers: 3, humanSeats: 2 } });
+    expect((await c.wait("error")).error).toMatch(/needs a password/);
+    c.send({ t: "create", name: "A", game: { numPlayers: 3, humanSeats: 2 }, password: "nope" });
+    expect((await c.wait("error")).error).toMatch(/Wrong/);
+    c.send({ t: "create", name: "A", game: { numPlayers: 3, humanSeats: 2 }, password: "pw" });
+    const w = await c.wait("welcome");
+    // Joining needs only the code.
+    const d = new Sock(server.port);
+    await d.open();
+    d.send({ t: "join", code: w.code, name: "B" });
+    expect((await d.wait("welcome")).seat).toBe(1);
+    c.close();
+    d.close();
+  });
+
+  it("caps the number of games and forgets idle lobbies to make room", async () => {
+    let t = 1_000_000;
+    server = await startServer({ port: 0, host: "127.0.0.1", tickMs: 50, maxRooms: 1, lobbyTtlMs: 60_000, now: () => t });
+    const a = new Sock(server.port);
+    await a.open();
+    a.send({ t: "create", name: "A", game: { numPlayers: 3, humanSeats: 2 } });
+    await a.wait("welcome");
+    a.close();
+    await new Promise((r) => setTimeout(r, 100));
+    const b = new Sock(server.port);
+    await b.open();
+    b.send({ t: "create", name: "B", game: { numPlayers: 3, humanSeats: 2 } });
+    expect((await b.wait("error")).error).toMatch(/too many games/);
+    t += 61_000;
+    b.send({ t: "create", name: "B", game: { numPlayers: 3, humanSeats: 2 } });
+    expect((await b.wait("welcome")).seat).toBe(0);
+    expect(server.rooms.size).toBe(1);
+    b.close();
+  });
+
+  it("drops a flood of messages", async () => {
+    server = await startServer({ port: 0, host: "127.0.0.1", tickMs: 50, msgsPerSecond: 5 });
+    const c = new Sock(server.port);
+    await c.open();
+    for (let k = 0; k < 12; k++) c.send({ t: "sync" });
+    expect((await c.wait("error", (m) => /Too many/.test(m.error))).error).toMatch(/slow down/);
+    c.close();
+  });
+
+  it("saves moves made in the middle of a turn", async () => {
+    dir = mkdtempSync(join(tmpdir(), "epoch-srv-"));
+    server = await startServer({ port: 0, host: "127.0.0.1", tickMs: 50, dataDir: dir });
+    const a = new Sock(server.port);
+    await a.open();
+    a.send({ t: "create", name: "A", game: { seed: 2, numPlayers: 3, humanSeats: 2 } });
+    const w = await a.wait("welcome");
+    const b = new Sock(server.port);
+    await b.open();
+    b.send({ t: "join", code: w.code, name: "B" });
+    await b.wait("welcome");
+    a.send({ t: "start" });
+    await a.wait("state");
+    a.send({ t: "cmd", id: 1, cmd: { type: "endTurn", player: 0 } });
+    await a.wait("op", (m) => m.id === 1);
+    a.close();
+    b.close();
+    await server.close();
+    server = await startServer({ port: 0, host: "127.0.0.1", tickMs: 50, dataDir: dir });
+    const room = server.rooms.get(w.code)!;
+    expect(room.log.length).toBe(1);
+    expect(room.state!.turn).toBe(1);
+    expect(room.state!.players[0].endedTurn).toBe(true);
+  });
 });
+

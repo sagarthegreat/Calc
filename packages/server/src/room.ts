@@ -47,6 +47,8 @@ export interface RoomSnapshot {
   state: string | null;
   deadline: number | null;
   chat: ChatLine[];
+  /** Last time anyone joined, acted or chatted (ms). */
+  lastActive?: number;
 }
 
 export type Joined = { ok: true; seat: number; token: string } | { ok: false; error: string };
@@ -59,6 +61,8 @@ export class Room {
   start: NewGameOptions | null = null;
   log: Op[] = [];
   deadline: number | null = null;
+  /** Last time anyone joined, acted or chatted (ms); the server forgets long-idle rooms. */
+  lastActive: number;
   private seats: Seat[];
   private chat: ChatLine[] = [];
   /** Lobby watchers and seated players by connection. */
@@ -73,6 +77,7 @@ export class Room {
     private config: RoomConfig = DEFAULT_ROOM_CONFIG,
   ) {
     this.code = code;
+    this.lastActive = now();
     const numPlayers = Math.max(2, Math.min(8, Math.floor(options.numPlayers)));
     const humanSeats = Math.max(1, Math.min(numPlayers, Math.floor(options.humanSeats)));
     this.options = { ...options, numPlayers, humanSeats, turnSeconds: Math.max(0, Math.floor(options.turnSeconds ?? 0)) };
@@ -124,6 +129,7 @@ export class Room {
     }
     s.conn = conn;
     s.droppedAt = null;
+    this.lastActive = this.now();
     this.conns.set(conn, seat);
     conn.send({ t: "welcome", code: this.code, seat, token: s.token, host: seat === 0 });
     for (const c of this.chat) conn.send({ t: "chat", ...c });
@@ -207,6 +213,7 @@ export class Room {
     const t = text.replace(/\s+/g, " ").trim().slice(0, 300);
     if (!t) return;
     const line = { seat, name: this.seats[seat].name, text: t, at: this.now() };
+    this.lastActive = line.at;
     this.chat.push(line);
     if (this.chat.length > this.config.maxChat) this.chat.shift();
     this.broadcast({ t: "chat", ...line });
@@ -260,7 +267,9 @@ export class Room {
     for (const [conn, seat] of this.conns) {
       conn.send({ t: "op", seq: this.log.length, by, op, hash, msLeft: this.msLeft(), ...(seat === by && id !== undefined ? { id, result: res } : {}) });
     }
-    if (roundOver || op.k === "seat") this.onChange();
+    this.lastActive = this.now();
+    // Every op is saved (the server batches the writes), so a restart mid-turn loses nothing.
+    this.onChange();
     return res;
   }
 
@@ -295,6 +304,11 @@ export class Room {
     for (const conn of this.conns.keys()) conn.send(msg);
   }
 
+  /** Whether the game has ended. */
+  get finished(): boolean {
+    return !!this.state?.winner;
+  }
+
   /** Nobody is connected (the server may unload or forget the room). */
   get empty(): boolean {
     return this.conns.size === 0;
@@ -310,6 +324,7 @@ export class Room {
       state: this.state ? saveGame(this.state) : null,
       deadline: this.deadline,
       chat: this.chat,
+      lastActive: this.lastActive,
     };
   }
 
@@ -320,6 +335,7 @@ export class Room {
     r.log = snap.log;
     r.state = snap.state ? loadGame(snap.state) : null;
     r.chat = snap.chat ?? [];
+    r.lastActive = snap.lastActive ?? now();
     // A restart gives everyone a fresh timer.
     r.deadline = null;
     if (r.state) r.resetDeadline();

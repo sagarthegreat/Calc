@@ -21,6 +21,19 @@ pnpm serve      # game server on port 8787; rooms are saved in ./saves and survi
 
 Open `http://localhost:8787`, set up the game and press **Host online game**. The lobby shows a five-letter code. Friends on your network open the address the server prints (for example `http://192.168.1.20:8787`) and press **Join game** with the code. Over the internet, forward the port or put the server behind any HTTPS host; the game's **Server** box takes `host:port`, `http(s)://…` or `ws(s)://…`. Everyone plays each turn at the same time. The round ends when all players have ended their turn or the optional turn timer runs out. A player who drops out can rejoin from the start screen at any time, or join again with the game code and the same name; **Leave the game** hands their civ to the AI.
 
+### Deploying to Render
+
+The repository has a Render Blueprint (`render.yaml`): one web service that serves the game page and the multiplayer connection at the same address.
+
+1. In the Render dashboard: **New → Blueprint**, connect this GitHub repository, and confirm. Render deploys the repository's default branch.
+2. Render asks for **HOST_PASSWORD**. Anyone with the address and a game code can join; only people with this password can host new games.
+3. The Blueprint uses the **Starter** plan with a 1 GB disk at `/var/data`, so games survive restarts and redeploys. To use the free plan, set `plan: free` and delete the `disk` block and `DATA_DIR`. The free service sleeps when idle and starts empty after every restart, so games in progress are lost.
+4. Open `https://<service-name>.onrender.com`, enter the password, press **Host online game**, and send friends the address and code.
+
+Every push to the default branch redeploys. Render stops the old server with a shutdown signal; the server saves every game first, and players' pages reconnect on their own (or **Join game** with the same code and name). Settings: `HOST_PASSWORD`, `DATA_DIR`, `MAX_ROOMS` (default 100), `ROOM_TTL_DAYS` (games nobody touches for this long are deleted; default 30). `/health` reports status for Render's health check.
+
+Locally, `pnpm build && pnpm build:server && pnpm start` runs the same production bundle as Render.
+
 ### Playing with a friend somewhere else
 
 Only the host needs the code; the friend only needs a browser.

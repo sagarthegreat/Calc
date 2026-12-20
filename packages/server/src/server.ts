@@ -1,9 +1,10 @@
 /**
  * The online game server (milestone 8): serves the built client over HTTP and runs rooms over a
- * WebSocket on the same port. Rooms are saved to disk after every round, so a restart resumes them.
+ * WebSocket on the same port. Rooms are saved to disk every few seconds while they change, so a
+ * restart or redeploy resumes them.
  */
-import { randomInt } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomInt, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -17,6 +18,19 @@ export interface ServerOptions {
   dataDir?: string;
   /** The built client (apps/client/dist/index.html) to serve at "/"; omit to serve nothing. */
   clientFile?: string;
+  /** If set, hosting a new game needs this password (joining only needs the game code). */
+  password?: string;
+  /** Most rooms kept at once; hosting is refused beyond it. */
+  maxRooms?: number;
+  /** Rooms nobody has touched for this long are deleted (lobbies that never started: lobbyTtlMs). */
+  roomTtlMs?: number;
+  lobbyTtlMs?: number;
+  /** Most messages a connection may send per second before they are dropped. */
+  msgsPerSecond?: number;
+  /** Keepalive ping interval: hosting proxies close silent sockets, and dead ones are found this way. */
+  pingMs?: number;
+  /** A changed room is written at most this often. */
+  saveEveryMs?: number;
   room?: Partial<RoomConfig>;
   tickMs?: number;
   now?: () => number;
@@ -29,12 +43,19 @@ export interface GameServer {
 }
 
 const CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const DAY = 24 * 3600 * 1000;
 
 export async function startServer(opts: ServerOptions): Promise<GameServer> {
   const now = opts.now ?? Date.now;
   const config = { ...DEFAULT_ROOM_CONFIG, ...opts.room };
+  const maxRooms = opts.maxRooms ?? 100;
+  const roomTtl = opts.roomTtlMs ?? 30 * DAY;
+  const lobbyTtl = opts.lobbyTtlMs ?? DAY;
+  const rate = opts.msgsPerSecond ?? 30;
+  const saveEvery = opts.saveEveryMs ?? 2000;
   const rooms = new Map<string, Room>();
   const dirty = new Set<Room>();
+  const savedAt = new Map<Room, number>();
 
   const watch = (room: Room) => {
     room.onChange = () => dirty.add(room);
@@ -51,16 +72,45 @@ export async function startServer(opts: ServerOptions): Promise<GameServer> {
         console.warn(`Skipped saved room ${f}: ${(e as Error).message}`);
       }
     }
+    if (rooms.size) console.log(`Restored ${rooms.size} saved game(s).`);
   }
 
-  const save = () => {
+  /** Write changed rooms; force writes everything now (shutdown). */
+  const save = (force = false) => {
     if (!opts.dataDir) return dirty.clear();
-    for (const room of dirty) {
+    const t = now();
+    for (const room of [...dirty]) {
+      if (!force && t - (savedAt.get(room) ?? 0) < saveEvery) continue;
       const file = join(opts.dataDir, `${room.code}.json`);
-      writeFileSync(file + ".tmp", JSON.stringify(room.snapshot()));
-      renameSync(file + ".tmp", file);
+      try {
+        writeFileSync(file + ".tmp", JSON.stringify(room.snapshot()));
+        renameSync(file + ".tmp", file);
+        savedAt.set(room, t);
+        dirty.delete(room);
+      } catch (e) {
+        console.error(`Could not save game ${room.code}: ${(e as Error).message}`);
+      }
     }
-    dirty.clear();
+  };
+
+  /** Forget rooms nobody is in that have been idle too long. */
+  const sweep = () => {
+    const t = now();
+    for (const room of [...rooms.values()]) {
+      if (!room.empty) continue;
+      const ttl = room.started ? roomTtl : lobbyTtl;
+      if (t - room.lastActive < ttl) continue;
+      rooms.delete(room.code);
+      dirty.delete(room);
+      savedAt.delete(room);
+      if (opts.dataDir) {
+        try {
+          unlinkSync(join(opts.dataDir, `${room.code}.json`));
+        } catch {
+          /* already gone */
+        }
+      }
+    }
   };
 
   const newCode = (): string => {
@@ -70,15 +120,22 @@ export async function startServer(opts: ServerOptions): Promise<GameServer> {
     }
   };
 
+  const passwordOk = (given: unknown): boolean => {
+    if (!opts.password) return true;
+    const a = Buffer.from(String(given ?? ""));
+    const b = Buffer.from(opts.password);
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+
   const http: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const url = (req.url ?? "/").split("?")[0];
     if (url === "/health") {
-      res.writeHead(200, { "content-type": "application/json" });
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
       return;
     }
     if ((url === "/" || url === "/index.html") && opts.clientFile && existsSync(opts.clientFile)) {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" });
       res.end(readFileSync(opts.clientFile));
       return;
     }
@@ -87,6 +144,7 @@ export async function startServer(opts: ServerOptions): Promise<GameServer> {
   });
 
   const wss = new WebSocketServer({ server: http, maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
+  const alive = new WeakMap<WebSocket, boolean>();
 
   wss.on("connection", (ws: WebSocket) => {
     const conn: Conn = {
@@ -95,8 +153,25 @@ export async function startServer(opts: ServerOptions): Promise<GameServer> {
       },
     };
     let room: Room | null = null;
+    let windowStart = now();
+    let inWindow = 0;
+    let warned = false;
+    alive.set(ws, true);
+    ws.on("pong", () => alive.set(ws, true));
 
     ws.on("message", (data) => {
+      // Flood guard: drop messages beyond the per-second budget.
+      const t = now();
+      if (t - windowStart >= 1000) {
+        windowStart = t;
+        inWindow = 0;
+        warned = false;
+      }
+      if (++inWindow > rate) {
+        if (!warned) conn.send({ t: "error", error: "Too many messages; slow down." });
+        warned = true;
+        return;
+      }
       let msg: ClientMsg;
       try {
         msg = JSON.parse(String(data)) as ClientMsg;
@@ -106,19 +181,21 @@ export async function startServer(opts: ServerOptions): Promise<GameServer> {
       try {
         handle(msg);
       } catch (e) {
+        console.error(e);
         conn.send({ t: "error", error: `Server error: ${(e as Error).message}` });
       }
-      save();
     });
     ws.on("close", () => {
       room?.detach(conn);
-      save();
     });
 
     function handle(msg: ClientMsg): void {
       switch (msg.t) {
         case "create": {
           if (room) return conn.send({ t: "error", error: "Already in a game." });
+          if (!passwordOk(msg.password)) return conn.send({ t: "error", error: opts.password && msg.password ? "Wrong server password." : "This server needs a password to host a game." });
+          if (rooms.size >= maxRooms) sweep();
+          if (rooms.size >= maxRooms) return conn.send({ t: "error", error: "This server has too many games right now. Try again later." });
           const game = msg.game ?? { numPlayers: 4, humanSeats: 2 };
           room = new Room(newCode(), game, now, config);
           watch(room);
@@ -172,10 +249,24 @@ export async function startServer(opts: ServerOptions): Promise<GameServer> {
     }
   });
 
+  let ticks = 0;
   const timer = setInterval(() => {
     for (const r of rooms.values()) r.tick();
     save();
+    if (++ticks % 600 === 0) sweep();
   }, opts.tickMs ?? 1000);
+
+  // Keepalive: ping every socket; one that did not answer the last ping is dead.
+  const pinger = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!alive.get(ws)) {
+        ws.terminate();
+        continue;
+      }
+      alive.set(ws, false);
+      ws.ping();
+    }
+  }, opts.pingMs ?? 30_000);
 
   await new Promise<void>((resolve) => http.listen(opts.port, opts.host ?? "0.0.0.0", resolve));
   const addr = http.address();
@@ -187,7 +278,8 @@ export async function startServer(opts: ServerOptions): Promise<GameServer> {
     close: () =>
       new Promise<void>((resolve) => {
         clearInterval(timer);
-        save();
+        clearInterval(pinger);
+        save(true);
         for (const ws of wss.clients) ws.terminate();
         wss.close(() => http.close(() => resolve()));
       }),

@@ -38,7 +38,8 @@ export interface SeatInfo {
 }
 
 export type ClientMsg =
-  | { t: "create"; name: string; game: OnlineGameOptions; civ?: string }
+  /** password: only needed when the server was started with one. */
+  | { t: "create"; name: string; game: OnlineGameOptions; civ?: string; password?: string }
   | { t: "join"; code: string; name: string }
   | { t: "rejoin"; code: string; token: string }
   | { t: "pick"; civ: string }

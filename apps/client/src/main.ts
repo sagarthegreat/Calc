@@ -223,8 +223,9 @@ function showStart(): void {
       </div>
       <div class="row2">
         <label>Turn timer <select id="ol-timer"><option value="0">None</option><option value="60">1 minute</option><option value="120" selected>2 minutes</option><option value="240">4 minutes</option><option value="480">8 minutes</option></select></label>
-        <label>&nbsp;<button data-action="online-host" title="Uses the civ, map, player and victory settings above; human players = online seats">Host online game</button></label>
+        <label>Server password <input id="ol-pass" type="password" autocomplete="off" placeholder="Only if the server has one"></label>
       </div>
+      <button class="primary" data-action="online-host" title="Uses the civ, map, player and victory settings above; human players = online seats">Host online game</button>
       <div class="row2">
         <label>Game code <input id="ol-code" maxlength="5" autocomplete="off" spellcheck="false" style="text-transform:uppercase"></label>
         <label>&nbsp;<button data-action="online-join">Join game</button></label>
@@ -1935,6 +1936,7 @@ document.addEventListener("click", (e) => {
         t: "create",
         name,
         civ: $<HTMLSelectElement>("#ng-civ").value,
+        password: $<HTMLInputElement>("#ol-pass").value || undefined,
         game: {
           seed: Number($<HTMLInputElement>("#ng-seed").value) || 1,
           mapSize: $<HTMLSelectElement>("#ng-map").value,

@@ -1,0 +1,28 @@
+# Render Blueprint for the online game server (Dashboard → New → Blueprint → pick this repository).
+# One web service: it serves the game page and the multiplayer WebSocket on the same address.
+services:
+  - type: web
+    name: epoch-4x
+    runtime: node
+    # A persistent disk (below) needs a paid instance; Starter is the smallest.
+    # On the free plan, delete the disk block and DATA_DIR: games then vanish whenever the service restarts or sleeps.
+    plan: starter
+    buildCommand: npx --yes pnpm@10.28.0 install --frozen-lockfile && npx --yes pnpm@10.28.0 --filter @epoch/client build && npx --yes pnpm@10.28.0 --filter @epoch/server build
+    startCommand: node packages/server/dist/main.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data/saves
+      # Asked for when the Blueprint is created. Anyone can join with a game code; only people with this password can host.
+      - key: HOST_PASSWORD
+        sync: false
+      - key: MAX_ROOMS
+        value: "100"
+      - key: ROOM_TTL_DAYS
+        value: "30"
+    disk:
+      name: saves
+      mountPath: /var/data
+      sizeGB: 1
