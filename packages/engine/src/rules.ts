@@ -14,7 +14,7 @@ import { UNITS } from "./content/units";
 import { distance, neighbors, tilesInRadius, type GridDims } from "./hex";
 import { isLand } from "./mapgen";
 import { openPartners } from "./naval";
-import { addYields, emptyYields, type City, type GameState, type ImprovementId, type Player, type Tile, type Yields } from "./types";
+import { addYields, emptyYields, type City, type GameState, type ImprovementId, type Player, type ResearchState, type Tile, type Yields } from "./types";
 
 const radiusCache = new Map<string, number[]>();
 export function radius(d: GridDims, center: number, r: number): number[] {
@@ -354,19 +354,31 @@ export function housing(state: GameState, city: City): number {
 }
 
 export function tradeCapacity(state: GameState, pid: number): number {
+  return tradeCapacitySources(state, pid).reduce((s, x) => s + x.n, 0);
+}
+
+/** Where trade capacity comes from, and what would raise it next (n = 0 lines are "not yet"). */
+export function tradeCapacitySources(state: GameState, pid: number): { label: string; n: number }[] {
   const p = state.players[pid];
   const tr = state.balance.trade;
   const cities = citiesOf(state, pid);
-  let cap = tr.baseCapacity + Math.floor(cities.length / tr.citiesPerExtraCapacity);
-  for (const t of TRADE_CAPACITY_TECHS) if (p.tech.known[t]) cap++;
-  for (const t of TRADE_CAPACITY_CIVICS) if (p.civics.known[t]) cap++;
-  for (const c of cities) for (const d of Object.keys(c.districts)) cap += DISTRICTS[d]?.tradeCapacity ?? 0;
-  for (const c of cities) for (const b of c.buildings) cap += BUILDINGS[b]?.tradeCapacity ?? 0;
+  const out: { label: string; n: number }[] = [{ label: "Base", n: tr.baseCapacity }];
+  out.push({ label: `Cities (1 per ${tr.citiesPerExtraCapacity}; you have ${cities.length})`, n: Math.floor(cities.length / tr.citiesPerExtraCapacity) });
+  for (const t of TRADE_CAPACITY_TECHS) out.push({ label: `Tech: ${TECH_BY_ID[t].name}`, n: p.tech.known[t] ? 1 : 0 });
+  for (const t of TRADE_CAPACITY_CIVICS) out.push({ label: `Civic: ${CIVIC_BY_ID[t].name}`, n: p.civics.known[t] ? 1 : 0 });
+  const built = new Map<string, number>();
+  for (const c of cities) {
+    for (const d of Object.keys(c.districts)) if (DISTRICTS[d]?.tradeCapacity) built.set(DISTRICTS[d].name, (built.get(DISTRICTS[d].name) ?? 0) + DISTRICTS[d].tradeCapacity!);
+    for (const b of c.buildings) if (BUILDINGS[b]?.tradeCapacity) built.set(BUILDINGS[b].name, (built.get(BUILDINGS[b].name) ?? 0) + BUILDINGS[b].tradeCapacity!);
+  }
+  for (const d of Object.values(DISTRICTS)) if (d.tradeCapacity && !built.has(d.name)) built.set(d.name, 0);
+  for (const b of Object.values(BUILDINGS)) if (b.tradeCapacity && !built.has(b.name)) built.set(b.name, 0);
+  for (const [name, n] of built) out.push({ label: `Each ${name}`, n });
   if (hasAbility(p.civId, "seaLanes")) {
     const cap0 = cities.find((c) => c.id === p.capitalCityId);
-    if (cap0 && isCoastal(state, cap0.tile)) cap++;
+    out.push({ label: "Civ ability: coastal capital", n: cap0 && isCoastal(state, cap0.tile) ? 1 : 0 });
   }
-  return cap;
+  return out;
 }
 
 export function spareTradeCapacity(state: GameState, pid: number): number {
@@ -398,11 +410,110 @@ export function civName(p: Player): string {
 }
 
 export function canFoundCityAt(state: GameState, tile: number, pid: number): boolean {
+  return foundCityProblem(state, tile, pid) === null;
+}
+
+/** Why a city cannot be founded on this tile, in one sentence, or null if it can. */
+export function foundCityProblem(state: GameState, tile: number, pid: number): string | null {
   const t = state.map.tiles[tile];
-  if (!isLand(t) || t.mountain) return false;
-  if (t.owner >= 0 && t.owner !== pid) return false;
+  if (!t) return "There is no tile there.";
+  if (!isLand(t)) return "Cities must be founded on land.";
+  if (t.mountain) return "Mountains cannot hold a city.";
+  if (t.owner >= 0 && t.owner !== pid) return `This is ${state.players[t.owner].name}'s land: cities go on your own land or unclaimed land.`;
   const minD = state.balance.city.minCityDistance;
-  return state.cities.every((c) => distance(state.map, c.tile, tile) >= minD);
+  let near: City | null = null;
+  let nearD = Infinity;
+  for (const c of state.cities) {
+    const d = distance(state.map, c.tile, tile);
+    if (d < minD && d < nearD) {
+      near = c;
+      nearD = d;
+    }
+  }
+  if (near) {
+    if (nearD === 0) return `${near.name} is already here.`;
+    return `Too close to ${near.name} (${nearD} tile${nearD === 1 ? "" : "s"} away): city centers must be at least ${minD} tiles apart, with ${minD - 1} tiles between them.`;
+  }
+  return null;
+}
+
+export interface SitePreview {
+  /** Why the site is not allowed, or null. */
+  problem: string | null;
+  freshWater: boolean;
+  coastal: boolean;
+  /** Housing the new city would start with (fresh water > coast > neither). */
+  housing: number;
+  /** Total yields of the six tiles next to the site (what a young city works first). */
+  ring1: Yields;
+  /** Resources within the city's first two rings, closest first. */
+  resources: { id: string; name: string; cls: string; tile: number }[];
+  /** Tiles within two rings already owned by someone else (they will not join the city). */
+  foreignTiles: number;
+}
+
+/** What founding a city here would give, shown before the player commits. */
+export function sitePreview(state: GameState, tile: number, pid: number): SitePreview {
+  const p = state.players[pid];
+  const c = state.balance.city;
+  const freshWater = isFreshWater(state, tile);
+  const coastal = isCoastal(state, tile);
+  const ring1: Yields = emptyYields();
+  for (const v of radius(state.map, tile, 1)) {
+    if (v === tile) continue;
+    const y = tileYields(state, v, p);
+    for (const k of Object.keys(ring1) as (keyof Yields)[]) ring1[k] += y[k] ?? 0;
+  }
+  const resources: SitePreview["resources"] = [];
+  let foreignTiles = 0;
+  for (const v of radius(state.map, tile, 2).sort((a, b) => distance(state.map, tile, a) - distance(state.map, tile, b))) {
+    const t = state.map.tiles[v];
+    if (t.owner >= 0 && t.owner !== pid) foreignTiles++;
+    if (t.resource && resourceVisible(p, t.resource)) {
+      const r = RESOURCES[t.resource];
+      resources.push({ id: r.id, name: r.name, cls: r.cls, tile: v });
+    }
+  }
+  return {
+    problem: foundCityProblem(state, tile, pid),
+    freshWater,
+    coastal,
+    housing: freshWater ? c.housingFreshWater : coastal ? c.housingCoastal : c.housingNone,
+    ring1,
+    resources,
+    foreignTiles,
+  };
+}
+
+/** Unknown techs or civics needed to reach a goal (the goal included), in an order they can be learned. */
+export function researchPath(p: Player, kind: "tech" | "civic", goal: string): ResearchDef[] {
+  const byId = kind === "tech" ? TECH_BY_ID : CIVIC_BY_ID;
+  const known = (kind === "tech" ? p.tech : p.civics).known;
+  const need = new Set<string>();
+  const visit = (id: string) => {
+    if (known[id] || need.has(id) || !byId[id]) return;
+    need.add(id);
+    for (const q of byId[id].prereqs) visit(q);
+  };
+  visit(goal);
+  return [...need].map((id) => byId[id]).sort((a, b) => a.column - b.column || a.id.localeCompare(b.id));
+}
+
+/** Make `id` the current research, moving any carried-over points onto it. */
+export function startResearch(rs: ResearchState, id: string): void {
+  rs.current = id;
+  const carry = rs.progress["_carry"] ?? 0;
+  if (carry > 0) {
+    rs.progress[id] = (rs.progress[id] ?? 0) + carry;
+    delete rs.progress["_carry"];
+  }
+}
+
+/** The next step toward a goal that can be researched now, or null. */
+export function nextResearchStep(p: Player, kind: "tech" | "civic", goal: string): string | null {
+  const known = (kind === "tech" ? p.tech : p.civics).known;
+  for (const d of researchPath(p, kind, goal)) if (d.prereqs.every((q) => known[q])) return d.id;
+  return null;
 }
 
 function queuedGenerals(state: GameState, pid: number, exceptCity: number): number {

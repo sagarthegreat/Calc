@@ -16,6 +16,9 @@ import {
   isPurchasable,
   knows,
   spareTradeCapacity,
+  nextResearchStep,
+  researchPath,
+  startResearch,
 } from "./rules";
 import type { BuildItem, GameState, PeaceProposal } from "./types";
 import { advanceUnit, canEnter, createUnit, mergeArmies, removeUnit } from "./units";
@@ -64,6 +67,8 @@ export type Command =
   | { type: "purchase"; player: number; city: number; item: BuildItem; currency: "gold" | "faith" }
   | { type: "setResearch"; player: number; tech: string }
   | { type: "setCivic"; player: number; civic: string }
+  /** Aim for a later tech or civic: research follows the path to it, one step at a time. null clears the goal. */
+  | { type: "setResearchGoal"; player: number; kind: "tech" | "civic"; goal: string | null }
   | { type: "setGovernment"; player: number; government: string }
   | { type: "setExportShare"; player: number; share: number }
   | { type: "proposeTrade"; player: number; to: number }
@@ -184,12 +189,25 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       if (!def) return fail("unknown");
       if (!availableResearch(p, kind).some((d) => d.id === id)) return fail("not available");
       const rs = kind === "tech" ? p.tech : p.civics;
-      rs.current = id;
-      const carry = rs.progress["_carry"] ?? 0;
-      if (carry > 0) {
-        rs.progress[id] = (rs.progress[id] ?? 0) + carry;
-        delete rs.progress["_carry"];
+      startResearch(rs, id);
+      // Picking a step off the goal's path drops the goal.
+      if (rs.goal && !researchPath(p, kind, rs.goal).some((x) => x.id === id)) rs.goal = null;
+      return OK;
+    }
+    case "setResearchGoal": {
+      const rs = cmd.kind === "tech" ? p.tech : p.civics;
+      if (cmd.goal === null) {
+        rs.goal = null;
+        return OK;
       }
+      const def = cmd.kind === "tech" ? TECH_BY_ID[cmd.goal] : CIVIC_BY_ID[cmd.goal];
+      if (!def) return fail("unknown");
+      if (rs.known[cmd.goal]) return fail("already known");
+      const next = nextResearchStep(p, cmd.kind, cmd.goal);
+      if (!next) return fail("not reachable");
+      rs.goal = cmd.goal;
+      // Keep the current step if it is already on the way; otherwise switch to the first step.
+      if (!rs.current || !researchPath(p, cmd.kind, cmd.goal).some((x) => x.id === rs.current)) startResearch(rs, next);
       return OK;
     }
     case "setGovernment": {
@@ -223,6 +241,7 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       if (p.atWarWith.includes(q.id)) return fail("at war");
       if (hasTradeAgreement(state, p.id, q.id)) return fail("already trading");
       if (spareTradeCapacity(state, p.id) <= 0) return fail("no trade capacity");
+      if (spareTradeCapacity(state, q.id) <= 0) return fail(`${q.name} has no free trade capacity`);
       if (state.proposals.some((x) => x.from === p.id && x.to === q.id)) return OK;
       state.proposals.push({ from: p.id, to: q.id, turn: state.turn });
       return OK;
@@ -237,7 +256,8 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
         return OK;
       }
       if (hasTradeAgreement(state, p.id, cmd.from)) return OK;
-      if (spareTradeCapacity(state, p.id) <= 0 || spareTradeCapacity(state, cmd.from) <= 0) return fail("no trade capacity");
+      if (spareTradeCapacity(state, p.id) <= 0) return fail("no trade capacity");
+      if (spareTradeCapacity(state, cmd.from) <= 0) return fail(`${state.players[cmd.from].name} has no free trade capacity`);
       if (p.atWarWith.includes(cmd.from)) return fail("at war");
       state.trade.push({ a: cmd.from, b: p.id, sinceTurn: state.turn });
       return OK;

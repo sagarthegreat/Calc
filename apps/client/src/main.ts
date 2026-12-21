@@ -33,10 +33,8 @@ import {
   UNITS,
   availableResearch,
   buildOptions,
-  canFoundCityAt,
   cityProjection,
   createGame,
-  diffusionDiscount,
   findPath,
   growthNeeded,
   knows,
@@ -46,7 +44,6 @@ import {
   previewExportShare,
   previewTrade,
   purchaseCost,
-  researchBaseCost,
   researchCost,
   saveGame,
   spareTradeCapacity,
@@ -62,6 +59,7 @@ import {
   type Player,
   bestImprovementFor,
   RESOURCES,
+  resourceVisible,
   TERRAIN,
   FEATURES,
   tileYields,
@@ -128,8 +126,19 @@ import {
   prefersOwnGovernment,
   maxReligions,
   type GovFamily,
+  foundCityProblem,
+  sitePreview,
+  siteScore,
+  armyStrengths,
+  strengthBreakdown,
+  cityStrength,
+  tradeCapacitySources,
+  radius,
+  isLand,
 } from "@epoch/engine";
-import { createMap, type MapView } from "./map";
+import { createMap, type MapOptions, type MapView } from "./map";
+import { guidePanel, hideTip, installTooltips, q, tip, yIcon, yieldChips, YIELD_TIP } from "./help";
+import { treeFocusX, treePanel } from "./tree";
 import { defaultServerUrl, forgetSession, normalizeUrl, Online, savedSession, servedByGameServer, type LobbyMsg } from "./online";
 
 // ---------------- helpers ----------------
@@ -168,6 +177,12 @@ const ui = {
   seas: false,
   /** The connection to the game server in an online game. */
   online: null as Online | null,
+  /** Yield icons on every tile. */
+  yields: false,
+  /** Open section of the Guide. */
+  guide: "start",
+  /** Horizontal scroll of each tree, kept across re-renders; -1 until first shown. */
+  treeScroll: { tech: -1, civic: -1 } as Record<string, number>,
 };
 
 function g(): GameState {
@@ -345,7 +360,7 @@ function scheduleRender(): void {
     if (typing) {
       renderHud();
       const game = g();
-      ui.map!.redraw(game, ui.viewer, { ...ui.sel, attack: ui.sel.attack ?? ui.sel.strike }, { seas: ui.seas });
+      ui.map!.redraw(game, ui.viewer, { ...ui.sel, attack: ui.sel.attack ?? ui.sel.strike }, mapOptions());
     } else render();
   });
 }
@@ -588,9 +603,62 @@ function render(): void {
   renderSelection();
   renderPanel();
   const game = g();
+  ui.map!.redraw(game, ui.viewer, { ...ui.sel, attack: ui.sel.attack ?? ui.sel.strike }, mapOptions());
+}
+
+/** Overlays for the map: sea regions, an air wing's range, yields, and the settling lens. */
+function mapOptions(): MapOptions {
+  const game = g();
   const sel = ui.sel.unit !== undefined ? game.units.find((x) => x.id === ui.sel.unit) : undefined;
-  const range = sel && sel.owner === ui.viewer && isAir(sel.type) ? { tile: sel.tile, r: wingRange(sel) } : undefined;
-  ui.map!.redraw(game, ui.viewer, { ...ui.sel, attack: ui.sel.attack ?? ui.sel.strike }, { seas: ui.seas, range });
+  const mine = sel && sel.owner === ui.viewer;
+  const range = mine && isAir(sel.type) ? { tile: sel.tile, r: wingRange(sel) } : undefined;
+  const settle = mine && UNITS[sel.type].role === "settler" ? settleLens(sel) : undefined;
+  return { seas: ui.seas, range, yields: ui.yields, settle };
+}
+
+let lensCache: { key: string; v: { bad: number[]; best: number[] } } | null = null;
+/** Red where a city can't go, stars on the three best sites the player can see near the settler. */
+function settleLens(u: Unit): { bad: number[]; best: number[] } {
+  const game = g();
+  const key = `${game.turn}:${u.tile}:${game.cities.length}:${ui.viewer}`;
+  if (lensCache?.key === key) return lensCache.v;
+  const explored = me().explored;
+  const bad: number[] = [];
+  const scored: { t: number; s: number }[] = [];
+  for (const t of radius(game.map, u.tile, 9)) {
+    if (!explored[t]) continue;
+    const tile = game.map.tiles[t];
+    if (!isLand(tile)) continue;
+    if (foundCityProblem(game, t, ui.viewer)) {
+      bad.push(t);
+      continue;
+    }
+    if (distance(game.map, u.tile, t) <= 6) scored.push({ t, s: siteScore(game, ui.viewer, t, true) });
+  }
+  scored.sort((a, b) => b.s - a.s);
+  const best: number[] = [];
+  for (const x of scored) {
+    if (best.length >= 3) break;
+    // Spread the suggestions out: no two closer than the minimum city distance.
+    if (best.every((b) => distance(game.map, b, x.t) >= game.balance.city.minCityDistance)) best.push(x.t);
+  }
+  lensCache = { key, v: { bad, best } };
+  return lensCache.v;
+}
+
+/** What a city founded on this tile would get, or why it can't be founded. */
+function siteHtml(tile: number, label: string): string {
+  const game = g();
+  if (!me().explored[tile]) return "";
+  const pv = sitePreview(game, tile, ui.viewer);
+  if (pv.problem) return `<div class="site bad-site"><b>${esc(label)}: can't found a city here.</b><br>${esc(pv.problem)}</div>`;
+  const water = pv.freshWater ? "fresh water (river or lake)" : pv.coastal ? "on the coast (no fresh water)" : "no water nearby";
+  const res = pv.resources.slice(0, 6).map((r) => `<span class="rtag r-${r.cls}"${tip(`${r.name}: ${r.cls} resource${r.cls === "luxury" ? ", supplies amenities once improved" : r.cls === "strategic" ? ", needed for some units" : ", extra yields once improved"}`)}>${esc(r.name)}</span>`).join(" ");
+  return `<div class="site"><b>${esc(label)}</b>
+    <div class="kv"><span>Housing</span><b>${pv.housing}${q(`A city starts with housing ${game.balance.city.housingFreshWater} next to a river or lake, ${game.balance.city.housingCoastal} on the coast, ${game.balance.city.housingNone} otherwise. Population stops growing at the housing cap.`)} <span class="muted">${esc(water)}</span></b>
+    <span>First ring</span><b>${yieldChips(pv.ring1)}${q("Total yields of the six tiles around the city: what it works first.")}</b>
+    <span>Resources</span><b>${res || '<span class="muted">none seen within 2 tiles</span>'}</b></div>
+    ${pv.foreignTiles ? `<p class="warn">${pv.foreignTiles} nearby tile${pv.foreignTiles > 1 ? "s" : ""} already belong to another civ.</p>` : ""}</div>`;
 }
 
 function doStrike(unit: number, target: StrikeTarget): void {
@@ -665,17 +733,17 @@ function renderHud(): void {
   $("#hud").innerHTML = `
     <div class="hud-civ" style="--c:${hex(p.color)}"><span class="chip"></span><b>${esc(p.name)}</b><span class="muted">Turn ${g().turn} · ${esc(ERAS[playerEra(p)].name)}</span></div>
     <div class="hud-stats">
-      <span title="Gold (change last turn)">Gold <b>${Math.round(p.gold)}</b></span>
-      <span title="Science per turn, including trade">Sci <b>${n1(s.yields.science)}</b></span>
-      <span title="Culture per turn">Cul <b>${n1(s.yields.culture)}</b></span>
-      <span title="Faith: founds a religion and buys preachers">Faith <b>${Math.round(p.faith)}</b></span>
-      <span title="Influence: ${Math.round(p.stats.yields.culture * g().balance.politics.cultureToInfluence * 10) / 10}/turn from culture; buys messengers">Infl <b>${Math.round(p.influence)}</b></span>
-      <span title="${esc(moodTip(p))}">Mood <b>${esc(band.name)}</b></span>
+      <span${tip(`Gold in the treasury (${sign(s.yields.gold)} a turn). Pays upkeep, buys items outright and upgrades armies. Debt hurts national mood.`)}>${yIcon("gold")} <b>${Math.round(p.gold)}</b> <small>${sign(s.yields.gold)}</small></span>
+      <span${tip("Science per turn, including what trade partners add. Researches technologies.")}>${yIcon("science")} <b>${n1(s.yields.science)}</b></span>
+      <span${tip("Culture per turn. Adopts civics and becomes influence for messengers.")}>${yIcon("culture")} <b>${n1(s.yields.culture)}</b></span>
+      <span${tip(`Faith (${sign(s.yields.faith)} a turn): founds a religion and buys preachers.`)}>${yIcon("faith")} <b>${Math.round(p.faith)}</b></span>
+      <span${tip(`Influence: ${Math.round(p.stats.yields.culture * g().balance.politics.cultureToInfluence * 10) / 10} a turn from culture. Buys messengers, who shift foreign citizens toward your government.`)}>Infl <b>${Math.round(p.influence)}</b></span>
+      <span${tip(`National mood: ${moodTip(p)} It sets your armies' base morale and adds or removes amenities in every city.`)}>Mood <b>${esc(band.name)}</b></span>
       ${p.atWarWith.length ? `<span class="bad" title="At war with ${esc(p.atWarWith.map((x) => g().players[x].name).join(", "))}. War weariness ${Math.round(p.warWeariness)} lowers national mood by ${n1(-wearinessMood(g(), p))}.">At war</span>` : p.warWeariness > 0 ? `<span title="War weariness fades in peace">Weariness ${Math.round(p.warWeariness)}</span>` : ""}
     </div>
     <div class="hud-research">
-      <button data-action="open:research" class="${tech ? "" : "attn"}"><span class="bar" style="width:${techPct}%"></span>${tech ? esc(tech.name) + ` · ${turnsToResearch(g(), p.id, tech.id, "tech")}t` : "Choose research"}</button>
-      <button data-action="open:civics" class="${civic ? "" : "attn"}"><span class="bar civic" style="width:${civicPct}%"></span>${civic ? esc(civic.name) + ` · ${turnsToResearch(g(), p.id, civic.id, "civic")}t` : "Choose civic"}</button>
+      <button data-action="open:research" class="${tech ? "" : "attn"}"${tip("Open the technology tree")}><span class="bar" style="width:${techPct}%"></span>${tech ? esc(tech.name) + ` · ${turnsToResearch(g(), p.id, tech.id, "tech")}t` : "Choose research"}</button>
+      <button data-action="open:civics" class="${civic ? "" : "attn"}"${tip("Open the civics tree")}><span class="bar civic" style="width:${civicPct}%"></span>${civic ? esc(civic.name) + ` · ${turnsToResearch(g(), p.id, civic.id, "civic")}t` : "Choose civic"}</button>
       <button data-action="next-unit" class="${idleUnits().length ? "attn" : ""}" title="Select the next unit that has moves left">Units ${idleUnits().length || ""}</button>
     </div>
     <nav class="hud-nav">
@@ -684,9 +752,11 @@ function renderHud(): void {
       <button data-action="open:politics">Politics${politicsAttention(p) ? ` <span class="badge">!</span>` : ""}</button>
       <button data-action="open:rivals">Rivals${g().peaceProposals.some((x) => x.to === p.id) || g().allianceProposals.some((x) => x.to === p.id) ? ` <span class="badge">!</span>` : ""}</button>
       <button data-action="open:victory">Victory${victoryThreats().length ? ` <span class="badge">!</span>` : ""}</button>
+      <button data-action="yields" class="${ui.yields ? "on" : ""}" title="Show every tile's yields on the map">Yields</button>
       <button data-action="seas" class="${ui.seas ? "on" : ""}" title="Show sea regions and who controls each">Seas</button>
       <button data-action="open:log">Log</button>
       ${ui.online ? `<button data-action="open:chat">Chat${ui.online.unread ? ` <span class="badge">${ui.online.unread}</span>` : ""}</button>` : ""}
+      <button data-action="open:guide" title="How the game works">Guide</button>
       <button data-action="open:menu">Menu</button>
     </nav>
     ${ui.online ? onlineEndTurn(p) : `<button class="end-turn primary" data-action="end-turn">End turn</button>`}`;
@@ -748,11 +818,38 @@ function pct(x: number): string {
   return (x >= 0 ? "+" : "") + Math.round(x * 100) + "%";
 }
 
-function strengthLines(s: Strength): string {
-  const mods = s.mods.filter((m) => m.pct !== 0).map((m) => `${esc(m.label)} ${pct(m.pct)}`);
-  const mm = (s.moraleMods ?? []).map((m) => `${esc(m.label)} ${sign(Math.round(m.amount))}`).join(", ");
-  mods.push(`morale ${Math.round(s.morale)}${mm ? ` (${mm})` : ""} → ×${s.moraleMult.toFixed(2)}`);
-  return `<b>${n1(s.total)}</b> <span class="muted">(base ${n1(s.base)}; ${mods.join(", ")})</span>`;
+/** One side of a fight: the big number, then every modifier as points that add up to it. */
+function strengthSide(who: string, s: Strength, cls: string): string {
+  const rows = strengthBreakdown(s).map((m) => {
+    const pts = Math.round(m.points * 10) / 10;
+    return `<li class="${pts >= 0 ? "good" : "bad"}"><span>${pts >= 0 ? "+" : "−"}${n1(Math.abs(pts))}</span> ${esc(m.label)}</li>`;
+  });
+  const mm = (s.moraleMods ?? []).filter((m) => Math.round(m.amount) !== 0);
+  const moraleTip = `Morale ${Math.round(s.morale)} scales strength ×${s.moraleMult.toFixed(2)}.${mm.length ? " Includes " + mm.map((m) => `${m.label} ${sign(Math.round(m.amount))}`).join(", ") + "." : ""}`;
+  return `<div class="cs-side ${cls}">
+    <div class="cs-who">${esc(who)}</div>
+    <div class="cs-num"${tip("Combat strength: base × (1 + modifiers) × morale")}>${Math.round(s.total)}</div>
+    <ul class="cs-mods"><li><span>${n1(s.base)}</span> Base</li>${rows.join("")}</ul>
+    <div class="muted cs-morale"${tip(moraleTip)}>Morale ${Math.round(s.morale)} · ×${s.moraleMult.toFixed(2)}</div>
+  </div>`;
+}
+
+function hpBar(label: string, now: number, after: number, max: number): string {
+  const a = Math.max(0, Math.min(max, after));
+  return `<div class="hpb"><span class="hpl">${esc(label)}</span><span class="hpt"><i class="lost" style="width:${(now / max) * 100}%"></i><i class="left" style="width:${(a / max) * 100}%"></i></span><span class="hpn">${Math.round(now)} → <b>${Math.round(a)}</b></span></div>`;
+}
+
+/** Civ-style verdict from the expected damage each way. */
+function outcomeLabel(pv: AttackPreview, defHp: number, atkHp: number): { text: string; cls: string } {
+  if (pv.capture) return { text: "Captures the city", cls: "good" };
+  if (pv.target === "army" && pv.damageToDefender >= defHp) return { text: "Decisive victory: destroys them", cls: "good" };
+  if (pv.damageToAttacker >= atkHp) return { text: "Decisive defeat: your army is destroyed", cls: "bad" };
+  const d = pv.damageToDefender - pv.damageToAttacker;
+  if (d >= 20) return { text: "Major victory", cls: "good" };
+  if (d >= 6) return { text: "Minor victory", cls: "good" };
+  if (d > -6) return { text: "Stalemate", cls: "" };
+  if (d > -20) return { text: "Minor defeat", cls: "bad" };
+  return { text: "Major defeat", cls: "bad" };
 }
 
 function attackPreviewHtml(u: Unit, tile: number): string {
@@ -770,16 +867,31 @@ function attackPreviewHtml(u: Unit, tile: number): string {
     return `<div class="preview"><p>Capture ${esc(game.players[pv.targetOwner].name)} civilians here.</p><div class="acts"><button class="primary" data-action="attack:${u.id}:${tile}:0">Capture</button></div></div>`;
   }
   const city = game.cities.find((c) => c.tile === tile);
-  const lines = [
-    `<p><b>${pv.mode === "melee" ? "Melee" : "Ranged"} attack on ${esc(target)}</b>${pv.ambush ? ` <span class="good">Ambush!</span>` : ""}</p>`,
-    `<p>You: ${strengthLines(pv.attacker)}</p>`,
-    `<p>They: ${pv.defender ? strengthLines(pv.defender) : "–"}</p>`,
-    `<p>Expected damage: deal <b class="good">${Math.round(pv.damageToDefender)}</b>${pv.wallDamage ? ` (+${Math.round(pv.wallDamage)} to walls)` : ""}, take <b class="${pv.damageToAttacker > 40 ? "bad" : ""}">${Math.round(pv.damageToAttacker)}</b> (±20%).</p>`,
-  ];
-  if (pv.capture) lines.push(`<p class="good">This attack takes the city.</p>`);
+  const defMax = pv.target === "city" ? game.balance.combat.city.hp : game.balance.units.maxHp;
+  const defHp = pv.target === "city" ? city!.hp : tgt!.hp;
+  const res = outcomeLabel(pv, defHp, u.hp);
+  const bars = [hpBar("You", u.hp, u.hp - pv.damageToAttacker, game.balance.units.maxHp), hpBar(pv.target === "city" ? "City" : "Them", defHp, defHp - pv.damageToDefender, defMax)];
+  if (pv.target === "city" && city && maxWallHp(city)) bars.push(hpBar("Walls", city.wallHp, city.wallHp - pv.wallDamage, maxWallHp(city)));
   let acts = `<button class="primary" data-action="attack:${u.id}:${tile}:0">${pv.capture ? "Attack and keep" : "Attack"}</button>`;
   if (pv.capture && city && canRaze(city)) acts += `<button data-action="attack:${u.id}:${tile}:1">Attack and raze</button>`;
-  return `<div class="preview">${lines.join("")}<div class="acts">${acts}</div></div>`;
+  return `<div class="preview combat">
+    <p class="cs-title"><b>${pv.mode === "melee" ? "Melee" : "Ranged"} attack on ${esc(target)}</b>${pv.ambush ? ` <span class="good">Ambush!</span>` : ""}</p>
+    <div class="cs">${strengthSide("You", pv.attacker, "atk")}<div class="cs-vs">vs</div>${pv.defender ? strengthSide(pv.target === "city" ? "City" : "Them", pv.defender, "def") : ""}</div>
+    <p class="cs-result ${res.cls}">${esc(res.text)}</p>
+    ${bars.join("")}
+    <p class="muted small">Expected damage, ±${Math.round(game.balance.combat.damageRandom * 100)}%.${pv.mode === "ranged" ? " Ranged attacks take no damage back." : ""}</p>
+    <div class="acts">${acts}</div></div>`;
+}
+
+/** Attack and defense numbers for an army card, each with its breakdown on hover. */
+function armyStrengthRow(u: Unit): string {
+  const s = armyStrengths(g(), u);
+  const cell = (label: string, icon: string, x: Strength | null, why: string) => {
+    if (!x) return "";
+    const parts = [`Base ${n1(x.base)}`, ...strengthBreakdown(x).map((m) => `${m.points >= 0 ? "+" : "−"}${n1(Math.abs(m.points))} ${m.label}`)];
+    return `<div class="cs-cell"${tip(`${why} ${parts.join(", ")} = ${Math.round(x.total)}.`)}><span class="cs-i">${icon}</span><b>${Math.round(x.total)}</b><span class="muted">${label}</span></div>`;
+  };
+  return `<div class="cs-row">${cell("Attack", "⚔", s.melee, "Melee attack before situational modifiers (rivers, flanking, charge, ambush).")}${cell("Ranged", "➶", s.ranged, "Ranged attack (2 tiles) before situational modifiers.")}${cell("Defense", "⛨", s.defense, "Defense on this tile.")}</div>`;
 }
 
 function armyCard(u: Unit): string {
@@ -822,9 +934,10 @@ function armyCard(u: Unit): string {
   acts.push(`<button data-action="disband:${u.id}">Disband</button>`);
   const vet = veteranLevel(game, u);
   return `<h3>${esc(lead.name)} ${sea ? "fleet" : "army"} <span class="muted">${a.members.length}/${armyCap(game, u)}</span></h3>
-    <div class="kv"><span>Health</span><b>${u.hp}/100</b><span>Morale</span><b title="Morale scales combat strength: 0 means the army cannot fight">${Math.round(a.morale)} (strength ×${moraleMultiplier(game, a.morale).toFixed(2)})</b><span>Moves</span><b>${n1(u.moves)}/${Math.min(...a.members.map((m) => UNITS[m].moves))}</b></div>
-    ${status.length ? `<p>${status.join(" · ")}</p>` : ""}
     ${preview}
+    ${armyStrengthRow(u)}
+    <div class="kv"><span>Health</span><b>${u.hp}/100${q(`Low health weakens an army: up to −${Math.round(game.balance.combat.hpStrengthLoss * 100)}% strength. Armies heal ${game.balance.combat.heal.own} a turn at home if they don't act.`)}</b><span>Morale</span><b>${Math.round(a.morale)} (strength ×${moraleMultiplier(game, a.morale).toFixed(2)})${q("Morale scales combat strength; 0 means the army cannot fight. It drops when you lose fights or are encircled, rises when you win, and drifts back to your national mood's level while resting at home.")}</b><span>Moves</span><b>${n1(u.moves)}/${Math.min(...a.members.map((m) => UNITS[m].moves))}</b></div>
+    ${status.length ? `<p>${status.join(" · ")}</p>` : ""}
     <div class="acts">${acts.join("")}</div>
     <p class="hint">Tap a tile to plan a move; tap an enemy within ${lead.ranged ? 2 : 1} to preview an attack, tap again to strike.</p>
     <ul class="members">${members}</ul>
@@ -845,6 +958,7 @@ function foreignUnitCard(u: Unit): string {
   const list = u.army.members.map((m) => UNITS[m].name).join(", ");
   const sel = game.units.find((x) => x.id === ui.sel.unit && x.owner === ui.viewer);
   return `<h3 style="color:${hex(owner.color)}">${esc(owner.name)} ${unitDomain(u.type) === "sea" ? "fleet" : isEmbarked(game, u) ? "army (embarked)" : "army"}</h3><p>${esc(list)}${u.army.general ? " · general" : ""}</p>
+    ${armyStrengthRow(u)}
     <div class="kv"><span>Health</span><b>${u.hp}/100</b><span>Morale</span><b>${Math.round(u.army.morale)}</b><span>Relation</span><b class="${atWar(game, ui.viewer, u.owner) ? "bad" : ""}">${atWar(game, ui.viewer, u.owner) ? "At war" : "At peace"}</b></div>
     ${sel?.army ? attackPreviewHtml(sel, u.tile) : ""}${tileInfo(u.tile)}`;
 }
@@ -853,18 +967,33 @@ function tileInfo(tile: number): string {
   const t = g().map.tiles[tile];
   if (!me().explored[tile]) return `<p class="muted">Unexplored.</p>`;
   const y = tileYields(g(), tile, me());
-  const parts = [TERRAIN[t.terrain].name + (t.hills ? " hills" : "") + (t.mountain ? " (mountain)" : "")];
-  if (t.feature) parts.push(FEATURES[t.feature].name);
-  if (t.river) parts.push("River");
-  if (t.resource) parts.push(RESOURCES[t.resource].name + ` (${RESOURCES[t.resource].cls})`);
-  if (t.improvement) parts.push(t.improvement === "district" ? DISTRICTS[t.district!]?.name ?? "District" : t.improvement);
+  const parts: string[] = [];
+  const terrain = TERRAIN[t.terrain];
+  parts.push(`<span${tip(terrain.tooltip)}>${esc(terrain.name)}${t.hills ? " hills" : ""}${t.mountain ? " (mountain)" : ""}</span>`);
+  if (t.feature) parts.push(`<span${tip(FEATURES[t.feature].tooltip)}>${esc(FEATURES[t.feature].name)}</span>`);
+  if (t.river) parts.push(`<span${tip("Fresh water: a city here or next to it starts with more housing. Attacking across a river is harder.")}>River</span>`);
+  if (t.resource && resourceVisibleTo(t.resource)) {
+    const r = RESOURCES[t.resource];
+    parts.push(`<span class="rtag r-${r.cls}"${tip(`${r.cls} resource. Improve it with a ${r.improvement}${r.cls === "luxury" ? " to supply amenities to " + g().balance.amenity.luxuryCitiesPerType + " cities" : ""}.`)}>${esc(r.name)}</span>`);
+  }
+  if (t.improvement) parts.push(esc(t.improvement === "district" ? DISTRICTS[t.district!]?.name ?? "District" : t.improvement));
   const owner = t.owner >= 0 ? g().players[t.owner].name : "Unclaimed";
   if (t.sea >= 0) {
     const ctl = g().seaControl[t.sea] ?? -1;
-    parts.push(`${seaName(g(), t.sea)} (${ctl >= 0 ? `${g().players[ctl].name} controls it` : "uncontrolled"})`);
+    parts.push(esc(`${seaName(g(), t.sea)} (${ctl >= 0 ? `${g().players[ctl].name} controls it` : "uncontrolled"})`));
   }
-  const yl = (["food", "production", "gold", "science", "culture", "faith"] as const).filter((k) => y[k]).map((k) => `${y[k]} ${k}`).join(", ") || "no yield";
-  return `<p><b>${esc(parts.join(" · "))}</b></p><p class="muted">${esc(yl)} · ${esc(owner)}</p>`;
+  return `<p class="tile-info"><b>${parts.join(" · ")}</b></p><p>${yieldChips(y)} <span class="muted">· ${esc(owner)}</span></p>`;
+}
+
+function resourceVisibleTo(id: string): boolean {
+  return resourceVisible(me(), id);
+}
+
+/** A city's defense number with its breakdown. */
+function cityStrengthHtml(c: City): string {
+  const s = cityStrength(g(), c);
+  const parts = [`Base ${n1(s.base)}`, ...strengthBreakdown(s).map((m) => `${m.points >= 0 ? "+" : "−"}${n1(Math.abs(m.points))} ${m.label}`)];
+  return `<span${tip(`City defense: ${parts.join(", ")} = ${Math.round(s.total)}. Based on the best land unit its owner can build, plus a garrison and the palace.`)}>⛨ ${Math.round(s.total)}</span>`;
 }
 
 function renderSelection(): void {
@@ -889,9 +1018,13 @@ function renderSelection(): void {
   if (u && u.owner === ui.viewer) {
     const def = UNITS[u.type];
     const acts: string[] = [];
+    let site = "";
     if (def.role === "settler") {
-      const ok = canFoundCityAt(game, u.tile, u.owner);
-      acts.push(`<button class="primary" data-action="found:${u.id}" ${ok ? "" : "disabled"} title="Cities must be 4+ tiles apart, on land you or nobody owns">Found city</button>`);
+      const problem = foundCityProblem(game, u.tile, u.owner);
+      acts.push(`<button class="primary" data-action="found:${u.id}" ${problem ? "disabled" : ""}>Found city here</button>`);
+      site = siteHtml(u.tile, "Here");
+      if (ui.sel.path && ui.sel.tile !== undefined && ui.sel.tile !== u.tile) site += siteHtml(ui.sel.tile, "At the destination");
+      site += `<p class="hint"><span class="star">★</span> Gold stars mark the best sites nearby; red tiles can't hold a city (too close to another city, foreign land, water or mountains). Yield icons show while a settler is selected.</p>`;
     }
     if (def.role === "builder") {
       const imp = bestImprovementFor(game, u.tile, me());
@@ -901,7 +1034,7 @@ function renderSelection(): void {
     if (ui.sel.path && ui.sel.tile !== u.tile) acts.push(`<button class="primary" data-action="move:${u.id}:${ui.sel.tile}">Move here (${ui.sel.path.length} tiles)</button>`);
     acts.push(`<button data-action="disband:${u.id}">Disband</button>`);
     el.innerHTML = `<h3>${esc(def.name)}</h3><p class="muted">${esc(def.tooltip)} Moves ${n1(u.moves)}/${def.moves}${def.role === "builder" ? ` · ${u.charges} charges` : ""}</p>
-      <p class="hint">Tap a tile to plan a move, tap it again (or press Move) to go.</p><div class="acts">${acts.join("")}</div>${tileInfo(u.tile)}`;
+      <p class="hint">Tap a tile to plan a move, tap it again (or press Move) to go.</p><div class="acts">${acts.join("")}</div>${site}${def.role === "settler" ? "" : tileInfo(u.tile)}`;
     el.hidden = false;
   } else if (ui.sel.tile !== undefined) {
     const foreign = game.units.find((x) => x.tile === ui.sel.tile && x.owner !== ui.viewer && unitVisibleTo(game, ui.viewer, x));
@@ -910,7 +1043,7 @@ function renderSelection(): void {
     else if (fc && me().explored[fc.tile]) {
       const o = game.players[fc.owner];
       const rel = majorityReligion(game, fc);
-      el.innerHTML = `<h3 style="color:${hex(o.color)}">${esc(fc.name)}</h3><p>${esc(o.name)} · pop ${fc.pop}</p><div class="kv"><span>Health</span><b>${fc.hp}/${game.balance.combat.city.hp}</b><span>Walls</span><b>${maxWallHp(fc) ? `${fc.wallHp}/${maxWallHp(fc)}` : "none"}</b><span>Religion</span><b>${rel ? esc(RELIGION_BY_ID[rel].name) : "none"}</b><span>Citizens prefer</span><b>${fc.preferred ? esc(FAMILY_NAMES[fc.preferred as GovFamily]) : "–"} government</b></div>${tileInfo(fc.tile)}`;
+      el.innerHTML = `<h3 style="color:${hex(o.color)}">${esc(fc.name)}</h3><p>${esc(o.name)} · pop ${fc.pop}</p><div class="kv"><span>Strength</span><b>${cityStrengthHtml(fc)}</b><span>Health</span><b>${fc.hp}/${game.balance.combat.city.hp}</b><span>Walls</span><b>${maxWallHp(fc) ? `${fc.wallHp}/${maxWallHp(fc)}` : "none"}</b><span>Religion</span><b>${rel ? esc(RELIGION_BY_ID[rel].name) : "none"}</b><span>Citizens prefer</span><b>${fc.preferred ? esc(FAMILY_NAMES[fc.preferred as GovFamily]) : "–"} government</b></div>${tileInfo(fc.tile)}`;
     } else el.innerHTML = tileInfo(ui.sel.tile);
     el.hidden = false;
   } else {
@@ -927,13 +1060,15 @@ function renderPanel(): void {
   const el = $("#panel");
   if (!ui.panel) {
     el.hidden = true;
+    el.classList.remove("wide");
     return;
   }
   const k = ui.panel.kind;
   let html = "";
   if (k === "city") html = cityPanel(ui.panel.id!);
-  else if (k === "research") html = researchPanel("tech");
-  else if (k === "civics") html = researchPanel("civic");
+  else if (k === "research") html = treePanel(g(), me(), "tech", unlocksOf);
+  else if (k === "civics") html = treePanel(g(), me(), "civic", unlocksOf);
+  else if (k === "guide") html = guidePanel(g(), ui.guide);
   else if (k === "trade") html = tradePanel();
   else if (k === "economy") html = economyPanel();
   else if (k === "government" || k === "politics") html = politicsPanel();
@@ -942,8 +1077,18 @@ function renderPanel(): void {
   else if (k === "log") html = logPanel();
   else if (k === "menu") html = menuPanel();
   else if (k === "chat") html = chatPanel();
+  const tree = k === "research" || k === "civics";
+  const oldTree = el.querySelector<HTMLElement>(".tree-scroll");
+  if (oldTree) ui.treeScroll[oldTree.dataset.tree!] = oldTree.scrollLeft;
+  hideTip();
+  el.classList.toggle("wide", tree);
   el.innerHTML = `<button class="close" data-action="close" aria-label="Close">×</button>${html}`;
   el.hidden = false;
+  const sc = el.querySelector<HTMLElement>(".tree-scroll");
+  if (sc) {
+    const kind = sc.dataset.tree!;
+    sc.scrollLeft = ui.treeScroll[kind] >= 0 ? ui.treeScroll[kind] : treeFocusX(me(), kind as "tech" | "civic");
+  }
 }
 
 // ---------------- city ----------------
@@ -1005,16 +1150,16 @@ function cityPanel(id: number): string {
     <h2>${esc(c.name)} <span class="muted">pop ${c.pop}</span></h2>
     ${blockade}${wingsLine}
     <div class="yields">
-      ${(["food", "production", "gold", "science", "culture", "faith"] as const).map((k) => `<span class="y y-${k}"><b>${n1(y[k])}</b> ${k}</span>`).join("")}
+      ${(["food", "production", "gold", "science", "culture", "faith"] as const).map((k) => `<span class="y y-${k}"${tip(YIELD_TIP[k])}>${yIcon(k, 16)}<b>${n1(y[k])}</b> ${k}</span>`).join("")}
     </div>
     <p class="explain">Each citizen works a tile and adds ${Math.round(game.balance.city.popYieldBonusPerCitizen * 100)}% to every yield here.</p>
     <div class="kv">
-      <span>Growth</span><b>${surplus > 0 ? `${Math.round(c.food)}/${need} food · ${growTurns === Infinity ? "–" : growTurns + " turns"}` : surplus < 0 ? "Starving" : "Stagnant"}</b>
-      <span>Housing</span><b>${c.pop}/${housing}${c.pop >= housing ? " (full: growth stops)" : ""}</b>
-      <span>Amenities</span><b class="${am.amenityBalance < 0 ? "bad" : "good"}">${last ? `${n1(am.amenitySupply)} supply − ${n1(am.amenityDemand)} demand = ${sign(am.amenityBalance)}` : "counted at the end of the turn"}</b>
-      <span>Attraction</span><b>${last ? n1(am.attraction) : "–"}</b>
+      <span>Growth</span><b>${surplus > 0 ? `${Math.round(c.food)}/${need} food · ${growTurns === Infinity ? "–" : growTurns + " turns"}` : surplus < 0 ? "Starving" : "Stagnant"}${q(`Food left after each citizen eats ${game.balance.city.foodPerCitizen} (${sign(surplus)} a turn) fills the growth box. Growth halves one below the housing cap and stops at it.`)}</b>
+      <span>Housing</span><b>${c.pop}/${housing}${c.pop >= housing ? " (full: growth stops)" : ""}${q("Housing caps population. Fresh water, the coast, the palace, some buildings and districts add housing.")}</b>
+      <span>Amenities</span><b class="${am.amenityBalance < 0 ? "bad" : "good"}">${last ? `${n1(am.amenitySupply)} supply − ${n1(am.amenityDemand)} demand = ${sign(am.amenityBalance)}` : "counted at the end of the turn"}${q("Citizens want amenities, and demand per citizen rises as the city grows. Supply comes from luxuries, buildings, national mood and civilian goods. A surplus speeds growth; a deficit stops it and slowly empties the city.")}</b>
+      <span>Attraction</span><b>${last ? n1(am.attraction) : "–"}${q("How appealing the city is (amenities, culture, goods). People migrate from less attractive cities nearby to more attractive ones.")}</b>
       ${cityTourism(game, c) > 0 ? `<span>Tourism</span><b>${n1(cityTourism(game, c))} per turn</b>` : ""}
-      <span>Defense</span><b>${c.hp}/${game.balance.combat.city.hp} health${maxWallHp(c) ? ` · walls ${c.wallHp}/${maxWallHp(c)}` : " · no walls"}</b>
+      <span>Defense</span><b>${cityStrengthHtml(c)} · ${c.hp}/${game.balance.combat.city.hp} health${maxWallHp(c) ? ` · walls ${c.wallHp}/${maxWallHp(c)}` : " · no walls"}${q("Walls must be broken before the city itself takes full damage. A city with walls fires at enemy armies next to it each turn.")}</b>
     </div>
     <p class="explain">Demand per citizen grows faster than population. A deficit stops growth and slowly empties the city down to 1; higher attraction than nearby cities pulls migrants in.</p>
     ${loyaltyNote}
@@ -1029,28 +1174,6 @@ function cityPanel(id: number): string {
 }
 
 // ---------------- research ----------------
-function researchPanel(kind: "tech" | "civic"): string {
-  const p = me();
-  const rs = kind === "tech" ? p.tech : p.civics;
-  const opts = availableResearch(p, kind);
-  const known = Object.keys(rs.known).length;
-  const rows = opts
-    .sort((a, b) => a.column - b.column)
-    .map((d) => {
-      const base = researchBaseCost(g(), d, kind);
-      const cost = researchCost(g(), p.id, d.id, kind);
-      const disc = diffusionDiscount(g(), p.id, d.id, kind);
-      const unlocks = unlocksOf(d.id, kind);
-      return `<div class="opt ${rs.current === d.id ? "active" : ""}"><button class="opt-main" data-action="${kind === "tech" ? "research" : "civic"}:${d.id}">
-        <b>${esc(d.name)}</b><span class="muted">${esc(ERAS[d.era].name)}${unlocks ? " · " + esc(unlocks) : ""}${d.note ? " · " + esc(d.note) : ""}</span></button>
-        <span class="opt-meta">${cost}${disc > 0 ? ` <s>${base}</s>` : ""} · ${turnsToResearch(g(), p.id, d.id, kind)}t</span></div>`;
-    })
-    .join("");
-  return `<h2>${kind === "tech" ? "Research" : "Civics"} <span class="muted">${known} known</span></h2>
-    <p class="explain">Costs drop ${Math.round(g().balance.trade[kind === "tech" ? "techDiffusionPerPartner" : "civicDiffusionPerPartner"] * 100)}% for each trade partner who already knows it (up to ${Math.round(g().balance.trade[kind === "tech" ? "techDiffusionMax" : "civicDiffusionMax"] * 100)}%). Struck-through numbers are full price.</p>
-    ${rows || "<p>Nothing left to research.</p>"}`;
-}
-
 function unlocksOf(id: string, kind: "tech" | "civic"): string {
   const key = kind === "tech" ? "tech" : "civic";
   const out: string[] = [];
@@ -1068,6 +1191,7 @@ function tradePanel(): string {
   const partners = tradePartners(game, p.id);
   const cap = tradeCapacity(game, p.id);
   const props = game.proposals.filter((x) => x.to === p.id);
+  const spare = spareTradeCapacity(game, p.id);
   const rows = p.met
     .map((id) => game.players[id])
     .filter((q) => q.alive)
@@ -1078,13 +1202,26 @@ function tradePanel(): string {
       const sent = game.proposals.some((x) => x.from === p.id && x.to === q.id);
       const atWar = p.atWarWith.includes(q.id);
       const ob = p.openBordersTo.includes(q.id);
-      const action = proposed
-        ? `<button class="primary" data-action="trade-accept:${q.id}">Accept</button><button data-action="trade-decline:${q.id}">Decline</button>`
-        : has
-          ? `<button data-action="trade-cancel:${q.id}">End agreement</button>`
-          : sent
-            ? `<span class="muted">Proposal sent</span>`
-            : `<button data-action="trade-propose:${q.id}" ${spareTradeCapacity(game, p.id) > 0 && !atWar ? "" : "disabled"}>Propose agreement</button>`;
+      const theirSpare = spareTradeCapacity(game, q.id);
+      // Why an agreement can't be made right now, shown instead of a dead button.
+      const blocked = atWar
+        ? `You are at war with ${q.name}.`
+        : spare <= 0
+          ? `All ${cap} of your trade slots are in use. End an agreement or get more slots (see above).`
+          : theirSpare <= 0
+            ? `${q.name} has no free trade slot.`
+            : "";
+      const action = has
+        ? `<button data-action="trade-cancel:${q.id}" title="Ends the agreement. ${esc(q.name)} will hold a grievance against you.">End agreement</button>`
+        : proposed && !blocked
+          ? `<button class="primary" data-action="trade-accept:${q.id}">Accept their offer</button><button data-action="trade-decline:${q.id}" title="They will hold a grievance against you">Decline</button>`
+          : proposed
+            ? `<span class="warn">They offered an agreement, but you can't accept: ${esc(blocked)}</span><button data-action="trade-decline:${q.id}" title="They will hold a grievance against you">Decline</button>`
+            : sent
+              ? `<span class="muted">Proposal sent: waiting for ${esc(q.name)}</span>`
+              : blocked
+                ? `<span class="muted">${esc(blocked)}</span>`
+                : `<button class="primary" data-action="trade-propose:${q.id}">Propose agreement</button>`;
       return `<div class="civ-row" style="--c:${hex(q.color)}">
         <div class="civ-head"><span class="chip"></span><b>${esc(q.name)}</b><span class="muted">goods quality ${n1(q.stats.goodsQuality)} · science ${n1(q.stats.yields.science)} · ${techCount(q)} techs</span></div>
         ${routeLine(p.id, q.id)}
@@ -1101,8 +1238,16 @@ function tradePanel(): string {
       </div>`;
     })
     .join("");
+  const sources = tradeCapacitySources(game, p.id);
+  const have = sources.filter((x) => x.n > 0);
+  const next = sources.filter((x) => x.n === 0).map((x) => x.label.replace(/^(Tech|Civic): (.*)$/, "$2 ($1)").replace(/^Each /, "").replace(/^Cities \(1 per (\d+); you have (\d+)\)$/, "every $1 cities"));
+  const capTable = `<div class="capbox ${spare <= 0 ? "full" : ""}">
+    <p><b>Trade slots: ${partners.length}/${cap} used</b>${q("Each agreement uses one slot on both sides.")} <span class="muted">(${have.map((x) => `${esc(x.label)} +${x.n}`).join(", ")})</span></p>
+    ${spare <= 0 ? `<p class="warn">All your slots are in use: end an agreement to start a new one, or get more slots.</p>` : ""}
+    <p class="muted">More slots come from: ${esc(next.join(", "))}.</p></div>`;
   return `<h2>Trade agreements <span class="muted">${partners.length}/${cap} used</span></h2>
     <p class="explain">An agreement trades goods both ways and gives each side science scaled by the other's output. The weaker side also gets cheaper techs (diffusion). Citizens start comparing your goods with the partner's. Either side can end it at any time.</p>
+    ${capTable}
     ${rows || "<p>You haven't met anyone yet. Explore with your scout.</p>"}`;
 }
 
@@ -1653,6 +1798,25 @@ document.addEventListener("click", (e) => {
     case "research":
       run({ type: "setResearch", player: pid, tech: a });
       break;
+    case "tree": {
+      const kind = a as "tech" | "civic";
+      const rs = kind === "tech" ? me().tech : me().civics;
+      if (rs.known[b]) return;
+      const now = availableResearch(me(), kind).some((d) => d.id === b);
+      if (now) run(kind === "tech" ? { type: "setResearch", player: pid, tech: b } : { type: "setCivic", player: pid, civic: b });
+      else run({ type: "setResearchGoal", player: pid, kind, goal: b });
+      break;
+    }
+    case "tree-goal-clear":
+      run({ type: "setResearchGoal", player: pid, kind: a as "tech" | "civic", goal: null });
+      break;
+    case "guide":
+      ui.guide = a;
+      $("#panel").scrollTop = 0;
+      break;
+    case "yields":
+      ui.yields = !ui.yields;
+      break;
     case "civic":
       run({ type: "setCivic", player: pid, civic: a });
       break;
@@ -2030,6 +2194,7 @@ function tryLoad(text: string): void {
 // Keep the game across artifact republishes, where supported.
 const hot = (window as unknown as { claude?: { hot?: { snapshot(f: () => unknown): void; ready?(f: (d: { save?: string }) => void): void; data?: { save?: string } } } }).claude?.hot;
 hot?.snapshot(() => (ui.game ? { save: saveGame(ui.game) } : {}));
+installTooltips();
 const boot = (d?: { save?: string }) => {
   if (d?.save) tryLoad(d.save);
   else showStart();

@@ -440,6 +440,50 @@ export function defendingArmyStrength(state: GameState, d: Unit, enemy = -1): St
   return finish(state, base, mods, fightingMorale(state, d, enemy), enemy >= 0 ? fightMoraleMods(state, d, enemy) : undefined);
 }
 
+export interface ArmyStrengths {
+  /** Melee attack before situational modifiers (river, flanking, charge, ambush). */
+  melee: Strength | null;
+  /** Ranged attack before situational modifiers. */
+  ranged: Strength | null;
+  /** Defense where the army stands now. */
+  defense: Strength;
+}
+
+/** The numbers an army card shows: what it attacks and defends with, here and now, against no one in particular. */
+export function armyStrengths(state: GameState, u: Unit): ArmyStrengths {
+  const c = state.balance.combat;
+  const common = (): Modifier[] => {
+    const out: Modifier[] = [];
+    if (u.army!.promotions.includes("drilled")) out.push({ label: "Drilled", pct: c.promotionBonus });
+    const v = veteranMod(state, u);
+    if (v) out.push(v);
+    const h = hpMod(state, u.hp);
+    if (h) out.push(h);
+    return out;
+  };
+  const morale = fightingMorale(state, u);
+  const bm = bestOf(u.army!.members, (k) => MELEE.includes(k), "strength");
+  let melee: Strength | null = null;
+  if (bm) {
+    const mods = common();
+    const support = u.army!.members.filter((m) => UNITS[m].ranged !== undefined).length;
+    if (support) mods.unshift({ label: "Ranged support", pct: support * c.rangedSupportPerMember });
+    melee = finish(state, (UNITS[bm].strength ?? 0) + sizeBonus(state, u), mods, morale);
+  }
+  const br = bestOf(u.army!.members, (k) => RANGED.includes(k), "ranged");
+  const ranged = br ? finish(state, (UNITS[br].ranged ?? 0) + sizeBonus(state, u), common(), morale) : null;
+  return { melee, ranged, defense: defendingArmyStrength(state, u) };
+}
+
+/** Points each modifier adds, so a list of them sums to the total (morale last). */
+export function strengthBreakdown(s: Strength): { label: string; points: number }[] {
+  const out = s.mods.filter((m) => m.pct !== 0).map((m) => ({ label: m.label, points: s.base * m.pct }));
+  const beforeMorale = s.base * (1 + s.mods.reduce((t, m) => t + m.pct, 0));
+  const moralePts = Math.max(0, beforeMorale) * (s.moraleMult - 1);
+  if (Math.abs(moralePts) >= 0.05) out.push({ label: `Morale ${Math.round(s.morale)}`, points: moralePts });
+  return out;
+}
+
 export function cityStrength(state: GameState, city: City): Strength {
   const cc = state.balance.combat.city;
   const p = state.players[city.owner];

@@ -66,6 +66,8 @@ export interface ResearchState {
   current: string | null;
   progress: Record<string, number>;
   known: Record<string, true>;
+  /** A later tech or civic the player aims for; each finished step picks the next one on the way. */
+  goal?: string | null;
 }
 
 /** Per-turn economic snapshot of a player, recomputed every world turn. Read by UI, AI and the simulator. */

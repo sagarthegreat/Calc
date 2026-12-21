@@ -33,6 +33,8 @@ import {
   growthNeeded,
   researchCost,
   techCount,
+  nextResearchStep,
+  startResearch,
 } from "./rules";
 import type { City, GameState, Player, PlayerStats, ResearchState } from "./types";
 import { addYields, emptyYields } from "./types";
@@ -126,6 +128,12 @@ function applyResearch(state: GameState, p: Player, amount: number, kind: "tech"
     if (kind === "civic") p.policyFree = true;
     const name = kind === "tech" ? TECH_BY_ID[id].name : CIVIC_BY_ID[id].name;
     addEvent(state, p.id, kind, `${kind === "tech" ? "Researched" : "Adopted"} ${name}`);
+    // Follow the goal, if any, to its next step.
+    if (rs.goal) {
+      const next = rs.known[rs.goal] ? null : nextResearchStep(p, kind, rs.goal);
+      if (next) startResearch(rs, next);
+      else rs.goal = null;
+    }
   }
   return saved;
 }

@@ -32,6 +32,7 @@ import {
   tradePartners,
   hasTradeAgreement,
   isPurchasable,
+  resourceVisible,
 } from "./rules";
 import { purchaseCost } from "./commands";
 import type { BuildItem, City, GameState, Player, Unit } from "./types";
@@ -155,7 +156,8 @@ function chooseResearch(state: GameState, p: Player, rng: RngHolder): void {
 
 // ---------- Units ----------
 
-export function siteScore(state: GameState, pid: number, tile: number): number {
+/** How good a city site is. `visibleOnly` ignores resources the player cannot see yet (for the player's own lens). */
+export function siteScore(state: GameState, pid: number, tile: number, visibleOnly = false): number {
   if (!canFoundCityAt(state, tile, pid)) return -Infinity;
   const t = state.map.tiles[tile];
   const p = state.players[pid];
@@ -169,7 +171,7 @@ export function siteScore(state: GameState, pid: number, tile: number): number {
     }
     const y = tileYields(state, v, p);
     s += y.food * 1.3 + y.production + y.gold * 0.4 + y.science + y.culture;
-    if (u.resource) s += RESOURCES[u.resource].cls === "luxury" ? 3 : 1;
+    if (u.resource && (!visibleOnly || resourceVisible(p, u.resource))) s += RESOURCES[u.resource].cls === "luxury" ? 3 : 1;
   }
   if (t.river) s += 4;
   if (radius(state.map, tile, 1).some((v) => state.map.tiles[v].terrain === "coast" || state.map.tiles[v].terrain === "lake")) s += 2;

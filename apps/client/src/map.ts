@@ -10,6 +10,8 @@ import {
   neighborDir,
   resourceVisible,
   tileToPixel,
+  tileYields,
+  YIELD_TYPES,
   leadType,
   maxWallHp,
   unitVisibleTo,
@@ -58,6 +60,34 @@ export interface MapOptions {
   seas?: boolean;
   /** Highlight tiles within r of a tile (an air wing's range). */
   range?: { tile: number; r: number };
+  /** Draw yield icons on every explored tile. */
+  yields?: boolean;
+  /** Settling lens: tiles where a city cannot go (red) and the best nearby sites (gold stars). */
+  settle?: { bad: number[]; best: number[] };
+}
+
+/** Yield icon colors, shared with the HTML legend. */
+export const YIELD_COLOR: Record<string, number> = {
+  food: 0x7ed957,
+  production: 0xf08a35,
+  gold: 0xf7cf3c,
+  science: 0x4fb3ff,
+  culture: 0xc77dff,
+  faith: 0xf2f2f2,
+};
+
+/** One small yield icon: each yield has its own shape so it reads without color too. */
+export function drawYieldIcon(g: Graphics, kind: string, x: number, y: number, r: number): void {
+  const color = YIELD_COLOR[kind];
+  const line = { width: 1, color: 0x10161c, alpha: 0.9 };
+  if (kind === "food") g.circle(x, y, r).fill(color).stroke(line);
+  else if (kind === "production") g.rect(x - r, y - r, r * 2, r * 2).fill(color).stroke(line);
+  else if (kind === "gold") {
+    g.circle(x, y, r).fill(color).stroke(line);
+    g.circle(x, y, r * 0.45).fill(0xb88a12);
+  } else if (kind === "science") g.poly([x, y - r * 1.25, x + r * 1.1, y, x, y + r * 1.25, x - r * 1.1, y]).fill(color).stroke(line);
+  else if (kind === "culture") g.star(x, y, 5, r * 1.3, r * 0.6).fill(color).stroke(line);
+  else g.poly([x, y - r * 1.2, x + r * 1.1, y + r, x - r * 1.1, y + r]).fill(color).stroke(line);
 }
 
 export interface MapView {
@@ -84,7 +114,9 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
   const seaLabels = new Container();
   const labels = new Container();
   const units = new Container();
-  world.addChild(terrain, detail, seaLayer, borders, marks, fog, labels, seaLabels, units);
+  const yieldLayer = new Graphics();
+  const lens = new Graphics();
+  world.addChild(terrain, detail, seaLayer, borders, lens, marks, fog, labels, yieldLayer, seaLabels, units);
 
   let scale = 1;
   world.scale.set(scale);
@@ -199,6 +231,7 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
   const resStyle = new TextStyle({ fontFamily: "Alegreya Sans, system-ui, sans-serif", fontSize: 9, fontWeight: "800", fill: 0xffffff });
 
   let terrainKey = "";
+  let yieldKey = "";
   view.redraw = (state, viewer, sel, opts = {}) => {
     dims = state.map;
     const me = state.players[viewer];
@@ -290,6 +323,55 @@ export async function createMap(host: HTMLElement): Promise<MapView> {
         if (!explored[i]) continue;
         const { x, y } = tileToPixel(state.map, i, HEX);
         terrain.poly(hexPoints(x, y, HEX)).stroke({ width: 0.6, color: 0x000000, alpha: 0.12 });
+      }
+    }
+
+    // Yield icons: up to four per yield, in a row under the tile's center.
+    const showYields = !!(opts.yields || opts.settle);
+    const yk = showYields ? terrainKey + ":" + Object.keys(me.tech.known).length : "";
+    if (yk !== yieldKey) {
+      yieldKey = yk;
+      yieldLayer.clear();
+      if (showYields) {
+        for (let i = 0; i < tiles.length; i++) {
+          if (!explored[i]) continue;
+          const t = tiles[i];
+          if (t.mountain || t.cityId >= 0) continue;
+          const y = tileYields(state, i, me);
+          const groups = YIELD_TYPES.map((k) => [k, Math.min(4, Math.round(y[k]))] as const).filter(([, n]) => n > 0);
+          const pips = groups.reduce((a, [, n]) => a + n, 0);
+          if (!pips) continue;
+          const r = 3.6;
+          const step = 7.4;
+          const gap = 2.5;
+          const width = pips * step + (groups.length - 1) * gap;
+          const f = Math.min(1, 46 / width);
+          const p = tileToPixel(state.map, i, HEX);
+          yieldLayer.roundRect(p.x - (width * f) / 2 - 3, p.y + 9 - r - 2.5, width * f + 6, r * 2 + 5, 4).fill({ color: 0x0b1118, alpha: 0.55 });
+          let x = p.x - (width * f) / 2 + (step * f) / 2;
+          for (const [k, n] of groups) {
+            for (let j = 0; j < n; j++) {
+              drawYieldIcon(yieldLayer, k, x, p.y + 9, r * f);
+              x += step * f;
+            }
+            x += gap * f;
+          }
+        }
+      }
+    }
+
+    // Settling lens.
+    lens.clear();
+    if (opts.settle) {
+      for (const i of opts.settle.bad) {
+        if (!explored[i]) continue;
+        const { x, y } = tileToPixel(state.map, i, HEX);
+        lens.poly(hexPoints(x, y, HEX)).fill({ color: 0xff3b30, alpha: 0.2 });
+      }
+      for (const i of opts.settle.best) {
+        const { x, y } = tileToPixel(state.map, i, HEX);
+        lens.poly(hexPoints(x, y, HEX - 2)).fill({ color: 0x66e08a, alpha: 0.22 }).stroke({ width: 2.5, color: 0xffd84a });
+        lens.star(x, y - 12, 5, 7, 3.2).fill(0xffd84a).stroke({ width: 1, color: 0x000000, alpha: 0.6 });
       }
     }
 
