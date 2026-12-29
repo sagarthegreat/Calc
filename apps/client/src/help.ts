@@ -135,7 +135,7 @@ export const YIELD_KEYS = ["food", "production", "gold", "science", "culture", "
 export const YIELD_NAME: Record<string, string> = { food: "Food", production: "Production", gold: "Gold", science: "Science", culture: "Culture", faith: "Faith" };
 export const YIELD_TIP: Record<string, string> = {
   food: "Food: citizens eat 2 each; the rest fills the growth box.",
-  production: "Production: builds districts, buildings and units, or becomes civilian goods when the city builds nothing.",
+  production: "Production: builds districts, buildings and units, or becomes civilian goods while the city runs the Civilian Goods project.",
   gold: "Gold: pays upkeep, buys items outright and upgrades armies.",
   science: "Science: researches technologies.",
   culture: "Culture: adopts civics and grows influence for messengers.",
@@ -203,7 +203,7 @@ export function guidePanel(state: GameState, section: string): string {
         <ol class="rules">
           <li><b>Found your capital.</b> Select the settler (St) and press Found city. Gold stars on the map mark the best nearby sites; red tiles can't hold a city.</li>
           <li><b>Pick research and a civic</b> from the two buttons on the bar. Open the tree to aim for something further away: the game walks the path for you.</li>
-          <li><b>Choose what the city builds.</b> A city that builds nothing makes civilian goods, which keep your people happy.</li>
+          <li><b>Choose what the city builds.</b> When the queue runs out, the city falls back to the Civilian Goods project, which keeps your people happy and builds your market presence abroad.</li>
           <li><b>Explore</b> with the scout to meet other civs, then sign trade agreements in Trade.</li>
           <li><b>End the turn</b> (Shift+Enter). Anything marked with a gold outline needs a decision.</li>
         </ol>
@@ -231,7 +231,8 @@ export function guidePanel(state: GameState, section: string): string {
         <p>Every citizen wants amenities, and demand grows faster than population: a city twice as big wants more than twice as much. Supply comes from luxuries (each type supplies ${b.amenity.luxuryCitiesPerType} cities), buildings, districts, national mood and civilian goods.</p>
         <ul class="rules"><li>A surplus speeds growth (up to +${Math.round(b.amenity.maxGrowthBonus * 100)}%) and attracts migrants.</li><li>A deficit stops growth and slowly empties the city down to 1.</li></ul>
         <h3>Civilian goods</h3>
-        <p>A city building nothing turns its production into goods for the whole empire. Goods value = quantity × quality; quality rises with techs, eras and luxuries. Each extra good per citizen adds less happiness than the one before. Set how much you export in Economy: exports earn gold, the rest stays home as amenities.</p>
+        <p>Civilian Goods is a city-center project that never finishes: while a city runs it, all its production becomes goods for the whole empire. Every queue ends with it, so a city makes goods whenever it has nothing else to build. Goods value = quantity × quality; quality rises with techs, eras and luxuries. Each extra good per citizen adds less happiness than the one before. Set how much you export in Economy: exports through trade agreements earn gold, the rest stays home as amenities.</p>
+        <p>Goods also work like tourism: every turn your goods value adds presence in every civ you have met, boosted by trade agreements, open borders, alliances and the share of their citizens who lean to your government. Beat every rival's home market (which grows with its production) to win the economic victory.</p>
         <h3>National mood</h3>
         <p>Mood is the average happiness of your empire. It sets your armies' base morale (Jubilant ${b.mood.bands[0].baseMorale} down to Unrest ${b.mood.bands[b.mood.bands.length - 1].baseMorale}) and adds or takes amenities in every city. War weariness and debt lower it.</p>
         <h3>Migration and loyalty</h3>
@@ -276,9 +277,12 @@ export function guidePanel(state: GameState, section: string): string {
       break;
     case "politics":
       body = `<h3>Government</h3><p>Governments come in families (each with three tiers). Moving up a tier within your family is instant; switching family takes a transition during which production, science and culture pause. Policy cards fill your government's slots.</p>
-        <h3>Philosophy and ideology</h3><p>Each civ founds a unique philosophy, which sets where it leans on two axes (outlook and order). Civs whose ideologies clash dislike each other; similar ones get along.</p>
-        <h3>Messengers and preachers</h3><p>Messengers (bought with influence from culture) and preachers (bought with faith) are units. Send one to a foreign city and it travels there by itself, then spreads once per turn: messengers shift citizens toward your government family, preachers convert them to your religion.</p>
-        <h3>Grievances and solidarity</h3><p>Grievances build when someone wrongs you (war, embargo, declined trade) and fade over time; they make war on that civ popular at home. Civs sharing a government family may rally to each other's defense.</p>`;
+        <h3>Governments spread like religions</h3><p>Every city spreads its owner's government family to itself and to cities within ${b.politics.leaningRange} tiles, including foreign ones. Happy cities and the capital spread it hardest; a Chiefdom spreads nothing. Each city's citizens split between families, and the city leans to a family once more than half favor it.</p>
+        <h3>Loyalty</h3><p>A city leaning to a foreign government has ${b.politics.mismatchAmenity} amenities and loses loyalty every turn. Cities above 1 population never drop below ${b.politics.loyaltyFloorAbovePop1}; at 1 population the civ whose government it favors can win it over.</p>
+        <h3>Economic victory</h3><p>Citizens abroad who lean to your government make your civilian goods count more there (up to +${Math.round(b.victory.economic.leaningBonus * 100)}% when all of them do). Spreading your government is how you crack a rival's market.</p>
+        <h3>Messengers and preachers</h3><p>Messengers (bought with influence from culture) and preachers (bought with faith) are units. Send one to a city, at home or abroad, and it travels there by itself, then spreads once per turn: a messenger converts ${Math.round(b.politics.messengerSpread * 100)}% of the citizens to your government family, a preacher converts them to your religion. The owner can expel them, and foreign spreads cause grievances.</p>
+        <h3>Temperament</h3><p>Each civ has a fixed temperament on two axes. Extroverted civs' messengers reach further; insular civs resist foreign governments, religions and loyalty pressure.</p>
+        <h3>Grievances</h3><p>Grievances build when someone wrongs you (war, embargo, declined trade, messengers) and fade over time; they lower mood until you fight that civ, when they become morale. Allies under attack may call you to their side.</p>`;
       break;
     case "sea":
       body = `<h3>War at sea and in the air</h3>

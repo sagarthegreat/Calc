@@ -21,7 +21,7 @@ import {
 import { distance } from "./hex";
 import { addGrievance, autoSpread, processPolitics } from "./politics";
 import { founderIncome } from "./religion";
-import { checkVictories, exportMultiplier, processTourism } from "./victory";
+import { checkVictories, processGoodsPresence, processTourism } from "./victory";
 import { RESOURCES } from "./content/terrain";
 import {
   amenityDemand,
@@ -35,6 +35,8 @@ import {
   techCount,
   nextResearchStep,
   startResearch,
+  makingGoods,
+  normalizeQueue,
 } from "./rules";
 import type { City, GameState, Player, PlayerStats, ResearchState } from "./types";
 import { addYields, emptyYields } from "./types";
@@ -180,7 +182,8 @@ function processCityProduction(state: GameState, city: City): void {
   const prod = city.last.yields.production;
   // Drop items that are no longer buildable.
   while (city.queue.length && !canBuild(state, city, city.queue[0])) city.queue.shift();
-  if (!city.queue.length) return; // making goods
+  if (!city.queue.length) normalizeQueue(city);
+  if (makingGoods(city)) return; // production went into goods this turn
   city.productionStored += prod;
   const item = city.queue[0];
   const cost = buildCost(state, p, item);
@@ -188,6 +191,7 @@ function processCityProduction(state: GameState, city: City): void {
     if (item.kind === "unit" && UNITS[item.id].role === "settler" && city.pop < 2) return;
     city.productionStored = state.balance.city.overflowKeep ? city.productionStored - cost : 0;
     city.queue.shift();
+    normalizeQueue(city);
     completeItem(state, city, item);
   }
 }
@@ -319,13 +323,8 @@ export function processWorldTurn(state: GameState): void {
     s.tradeGoldEarned = market.goldEarned[p.id];
     s.tradeGoldPaid = paid;
     s.diffusionSaved = saved;
-    // Market dominance running totals.
-    for (let j = 0; j < n; j++) {
-      const v = market.sold[p.id][j] * ctxs[p.id].quality * (market.sold[p.id][j] > 0 ? exportMultiplier(state, p.id, j).mult : 1);
-      if (v > 0) p.exportTotals[j] = (p.exportTotals[j] ?? 0) + v;
-    }
-    p.domesticTotal += market.homeQty[p.id] * ctxs[p.id].quality;
   }
+  processGoodsPresence(state);
 
   // 5. Cities: growth, production, borders.
   for (const c of [...state.cities]) {

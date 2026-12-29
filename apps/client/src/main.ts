@@ -15,12 +15,17 @@ import {
   type StrikeTarget,
   BUILDINGS,
   PROJECT_BY_ID,
+  GOODS_PROJECT_INFO,
+  isGoodsProject,
+  makingGoods,
   VICTORY_INFO,
   victoryTracks,
+  victoryTrack,
   enabledVictories,
   isPurchasable,
   tourismMultiplier,
   exportMultiplier,
+  goodsPower,
   cityTourism,
   type VictoryTrack,
   CIVIC_BY_ID,
@@ -49,6 +54,7 @@ import {
   spareTradeCapacity,
   submit,
   techCount,
+  citiesOf,
   tradeCapacity,
   tradePartners,
   turnsToBuild,
@@ -89,15 +95,6 @@ import {
   moodBreakdown,
   computeIdeology,
   stance,
-  PHILOSOPHY_BY_ID,
-  TENETS,
-  TENET_BY_ID,
-  availablePhilosophies,
-  philosophyIsDue,
-  tenetsOwed,
-  philosophyPush,
-  religionPush,
-  ideologyHarmony,
   policySlots,
   availablePolicies,
   policiesFit,
@@ -120,10 +117,10 @@ import {
   FAMILY_NAMES,
   govFamily,
   isAllied,
-  solidarityCalls,
-  isIdeologicalWar,
   isInfluenceUnit,
   prefersOwnGovernment,
+  leaningShare,
+  leansForeign,
   maxReligions,
   type GovFamily,
   foundCityProblem,
@@ -1093,6 +1090,7 @@ function renderPanel(): void {
 
 // ---------------- city ----------------
 function itemName(item: BuildItem): string {
+  if (isGoodsProject(item)) return GOODS_PROJECT_INFO.name;
   if (item.kind === "project") return PROJECT_BY_ID[item.id].name;
   return item.kind === "unit" ? UNITS[item.id].name : item.kind === "building" ? BUILDINGS[item.id].name : DISTRICTS[item.id].name;
 }
@@ -1101,6 +1099,7 @@ function itemTip(item: BuildItem): string {
     const d = UNITS[item.id];
     return `${d.cls}, strength ${d.strength}${d.ranged ? `, ranged ${d.ranged}` : ""}, ${d.moves} moves. ${d.tooltip}`;
   }
+  if (isGoodsProject(item)) return GOODS_PROJECT_INFO.tooltip;
   if (item.kind === "project") return PROJECT_BY_ID[item.id].tooltip;
   if (item.kind === "building" && BUILDINGS[item.id].wonder) {
     const b = BUILDINGS[item.id];
@@ -1121,9 +1120,11 @@ function cityPanel(id: number): string {
   const need = growthNeeded(game, c.pop);
   const growTurns = surplus > 0 ? Math.ceil((need - c.food) / surplus) : Infinity;
   const am = last ? last : { amenitySupply: 0, amenityDemand: 0, amenityBalance: 0, attraction: 0 };
-  const current = c.queue[0];
+  const goods = makingGoods(c);
+  const current = goods ? undefined : c.queue[0];
   const opts = buildOptions(game, c);
-  const goodsNow = proj.goods || (cityProjection(game, { ...c, queue: [] }).goods);
+  const goodsNow = proj.goods || cityProjection(game, { ...c, queue: [] }).goods;
+  const presence = me().met.filter((id) => game.players[id].alive).length;
   const row = (it: BuildItem) => {
     const turns = turnsToBuild(game, c, it);
     const gold = !isPurchasable(it) ? null : purchaseCost(game, c.owner, it, "gold");
@@ -1165,10 +1166,11 @@ function cityPanel(id: number): string {
     ${loyaltyNote}
     ${cityPoliticsBlock(c)}
     <h3>Production</h3>
-    <div class="opt ${!current ? "active" : ""}">
-      <button class="opt-main" data-action="goods:${c.id}"><b>Civilian goods</b><span class="muted">Build nothing: turn ${n1(y.production)} production into ~${n1(goodsNow)} goods per turn for the empire pool (amenities at home, gold abroad).</span></button>
+    <div class="opt goods-project ${goods ? "active" : ""}">
+      <button class="opt-main" data-action="goods:${c.id}"><b>${GOODS_PROJECT_INFO.name} <span class="tag">city center</span></b><span class="muted">Turn ${n1(y.production)} production into ~${n1(goodsNow)} goods per turn. Goods keep citizens happy, sell through trade agreements, and build your market presence in ${presence ? `all ${presence} civs you have met` : "every civ you meet"}, like tourism (economic victory). Runs until you queue something else.</span></button>
+      <span class="opt-meta">${goods ? "active" : "∞"}</span>
     </div>
-    ${current ? `<p>Building <b>${esc(itemName(current))}</b>: ${Math.round(c.productionStored)} stored · ${turnsToBuild(game, c, current)} turns.</p>` : ""}
+    ${current ? `<p>Building <b>${esc(itemName(current))}</b>: ${Math.round(c.productionStored)} stored · ${turnsToBuild(game, c, current)} turns, then back to ${GOODS_PROJECT_INFO.name}.</p>` : `<p class="muted">Making civilian goods. Pick something below to build it first; the city returns to goods when it is done.</p>`}
     ${opts.map(row).join("")}
   `;
 }
@@ -1273,9 +1275,8 @@ function economyPanel(): string {
   const s = p.stats;
   const pct = Math.round(p.exportShare * 100);
   const pv = previewExportShare(g(), p.id, p.exportShare);
-  const totals = Object.entries(p.exportTotals)
-    .map(([j, v]) => ({ q: g().players[Number(j)], v }))
-    .filter((x) => x.q);
+  const track = victoryTrack(g(), p.id, "economic");
+  const goodsCities = g().cities.filter((c) => c.owner === p.id && makingGoods(c));
   return `<h2>Economy</h2>
     <div class="kv">
       <span>Goods made</span><b>${n1(s.goodsProduced)} / turn</b>
@@ -1288,16 +1289,18 @@ function economyPanel(): string {
     <h3>Export share: <span id="xs-val">${pct}%</span></h3>
     <input id="export-share" type="range" min="0" max="100" step="5" value="${pct}" aria-label="Export share">
     <p class="preview" id="xs-preview">${exportPreviewText(pv)}</p>
-    <p class="explain">Goods are pooled empire-wide. What you keep becomes amenities at home (first goods count most); what you export earns gold, more when your goods beat the buyer's.</p>
-    <h3>Market share</h3>
-    <p class="explain">Economic victory: your exports into every rival must exceed what that rival consumes of its own goods.</p>
-    ${g().players.filter((q) => q.id !== p.id && q.alive).map((q) => {
-      const mine = p.exportTotals[q.id] ?? 0;
-      const theirs = q.domesticTotal || 1;
-      const ratio = Math.min(1, mine / theirs);
-      return `<div class="meter"><span>${esc(q.name)}</span><span class="track"><span style="width:${ratio * 100}%;background:${hex(p.color)}"></span></span><span class="muted">${Math.round(ratio * 100)}%</span></div>`;
-    }).join("")}
-    ${totals.length ? "" : `<p class="muted">No exports yet.</p>`}`;
+    <p class="explain">Cities running the ${GOODS_PROJECT_INFO.name} project make goods. Goods are pooled empire-wide: what you keep becomes amenities at home (first goods count most); what you export through trade agreements earns gold, more when your goods beat the buyer's.</p>
+    <p class="muted">Making goods: ${goodsCities.length ? goodsCities.map((c) => esc(c.name)).join(", ") : "no cities"}.</p>
+    <h3>Market presence${q("Works like tourism: every turn your goods (quantity × quality) add presence in every civ you have met, boosted by trade, open borders, alliances and their citizens leaning to your government. You win the economic victory when your presence in every rival beats its home market, which grows with all of its production.")}</h3>
+    <p class="explain">Your goods value this turn: <b>${n1(goodsPower(p))}</b>. Economic victory needs every bar full.</p>
+    ${track.lines
+      .map((l) => {
+        const m = exportMultiplier(g(), p.id, l.pid);
+        const ratio = l.target > 0 ? Math.min(1, l.value / l.target) : 0;
+        return `<div class="bar-row" title="${esc(`${Math.round(l.value)} of ${Math.round(l.target)} · ×${m.mult.toFixed(2)}${m.parts.length ? ": " + m.parts.join(", ") : ""}`)}"><span>${esc(l.label)}</span><span class="track"><span style="width:${ratio * 100}%;background:${hex(p.color)}"></span></span><span class="muted">${Math.round(ratio * 100)}% · ×${m.mult.toFixed(2)}</span></div>`;
+      })
+      .join("")}
+    ${track.lines.length ? "" : `<p class="muted">Meet other civs to build presence in their markets.</p>`}`;
 }
 
 function exportPreviewText(pv: { goldPerTurn: number; goodsAmenityPerCitizen: number; exported: number }): string {
@@ -1336,14 +1339,14 @@ function moodTip(p: Player): string {
 }
 
 function politicsAttention(p: Player): boolean {
-  return philosophyIsDue(g(), p) || tenetsOwed(p) > 0 || !cannotFoundReligion(g(), p) || (p.policyFree && suggestPolicies(g(), p).some((x) => !p.policies.includes(x)));
+  return !cannotFoundReligion(g(), p) || (p.policyFree && suggestPolicies(g(), p).some((x) => !p.policies.includes(x)));
 }
 
 const STANCE_TIP: Record<string, string> = {
   Conqueror: "Offensive and insular: fights for land and security, closed to foreign ideas.",
-  Crusader: "Offensive and extroverted: spreads its ideology through ideological wars and messengers.",
+  Crusader: "Offensive and extroverted: spreads its government with messengers and is ready to fight.",
   Hermit: "Defensive and insular: walls out conversion and loyalty pressure.",
-  Missionary: "Defensive and extroverted: spreads its ideology peacefully and defends like-minded civs.",
+  Missionary: "Defensive and extroverted: spreads its government peacefully and defends its allies.",
 };
 
 function axis(v: number, neg: string, pos: string): string {
@@ -1351,66 +1354,53 @@ function axis(v: number, neg: string, pos: string): string {
   return `<div class="axis"><span>${neg}</span><div class="axis-bar"><i style="left:${pctv}%"></i></div><span>${pos}</span><b>${v >= 0 ? "+" : ""}${v.toFixed(2)}</b></div>`;
 }
 
-function ideologyAfter(p: Player, patch: Partial<Player>): string {
-  const i = computeIdeology(g(), { ...p, ...patch } as Player);
-  return `outlook ${i.outlook >= 0 ? "+" : ""}${i.outlook.toFixed(2)}, posture ${i.posture >= 0 ? "+" : ""}${i.posture.toFixed(2)} → ${stance(i)}`;
-}
-
 function politicsPanel(): string {
   const game = g();
   const p = me();
   const b = game.balance.politics;
   const st = stance(p.ideology);
-  const ph = philosophyPush(game, p);
-  const rp = religionPush(game, p);
-  const nat = nationalReligion(game, p.id);
-  const harmony = ideologyHarmony(game, p);
-  const lw = p.philosophy ? b.leanWeight : 1;
-  // Philosophy.
-  let phil = "";
-  if (philosophyIsDue(game, p)) {
-    phil = `<p class="warn">Found your philosophy. It is yours alone, never spreads, and sets most of your ideology. If you do not choose this turn, one is picked for you.</p>
-      ${availablePhilosophies(game)
-        .map((id) => PHILOSOPHY_BY_ID[id])
-        .map(
-          (x) => `<div class="opt"><button class="opt-main" data-action="philosophy:${x.id}"><b>${esc(x.name)}</b><span class="muted">${esc(x.tooltip)} Citizens lean ${esc(FAMILY_NAMES[x.family])}. After: ${esc(ideologyAfter(p, { philosophy: x.id }))}.</span></button></div>`,
-        )
-        .join("")}`;
-  } else if (p.philosophy) {
-    const def = PHILOSOPHY_BY_ID[p.philosophy];
-    phil = `<p><b>${esc(def.name)}</b> <span class="muted">${esc(def.tooltip)} Citizens lean ${esc(FAMILY_NAMES[def.family])}.</span></p>
-      <p class="muted">Tenets: ${p.tenets.length ? p.tenets.map((t) => esc(TENET_BY_ID[t].name)).join(", ") : "none yet (one per new civic era)"}</p>`;
-    if (tenetsOwed(p) > 0) {
-      phil += `<p class="warn">Adopt a tenet (a smaller shift than the founding):</p>${TENETS.filter((t) => !p.tenets.includes(t.id))
-        .map(
-          (t) => `<div class="opt"><button class="opt-main" data-action="tenet:${t.id}"><b>${esc(t.name)}</b><span class="muted">${esc(t.tooltip)} After: ${esc(ideologyAfter(p, { tenets: [...p.tenets, t.id] }))}.</span></button></div>`,
-        )
-        .join("")}`;
-    }
-  } else {
-    phil = `<p class="muted">You found a philosophy after your ${b.philosophyCivicCount}nd civic.</p>`;
-  }
-  // Mood.
+  const fam = govFamily(p);
+  const mine = citiesOf(game, p.id);
+  const foreign = mine.filter((c) => leansForeign(game, c));
+  const homeShare = fam === "none" ? 0 : leaningShare(game, p.id, fam);
+  // Your government abroad: share of each rival's citizens leaning to it, and what that does for your goods.
+  const abroad =
+    fam === "none"
+      ? `<p class="muted">A Chiefdom has no government family to spread. Adopt a government (below) and your cities start spreading it.</p>`
+      : p.met
+          .map((id) => game.players[id])
+          .filter((q) => q.alive)
+          .map((q) => {
+            const share = leaningShare(game, q.id, fam);
+            const bonus = share * game.balance.victory.economic.leaningBonus;
+            return `<div class="bar-row" title="${esc(`${Math.round(share * 100)}% of ${q.name}'s citizens lean ${FAMILY_NAMES[fam]}: your goods count +${Math.round(bonus * 100)}% toward market presence there`)}"><span>${esc(q.name)}</span><span class="track"><span style="width:${share * 100}%;background:${hex(p.color)}"></span></span><span class="muted">${Math.round(share * 100)}% · goods +${Math.round(bonus * 100)}%</span></div>`;
+          })
+          .join("") || `<p class="muted">Meet other civs to spread your government to them.</p>`;
   const mood = moodBreakdown(game, p)
     .map((x) => `<span>${esc(x.label)}</span><b class="${x.amount < 0 ? "bad" : ""}">${x.label === "Base" ? "" : x.amount >= 0 ? "+" : ""}${n1(x.amount)}</b>`)
     .join("");
-  // Grievances and pressures.
   const gr = Object.entries(p.grievances)
     .filter(([, v]) => v >= 0.5)
     .map(([q, v]) => `${esc(game.players[Number(q)].name)} ${Math.round(v)}${p.atWarWith.includes(Number(q)) ? " (at war: +morale)" : ""}`)
     .join(", ");
-  const calls = solidarityCalls(game, p).filter((x) => !x.joined);
   return `<h2>Politics</h2>
-    <h3>Ideology · ${esc(st)}</h3>
+    <p class="explain">Politics works like religion. Every city spreads its owner's government family to itself and to cities within ${b.leaningRange} tiles; happy cities and the capital spread it hardest. Messengers convert citizens directly. A city leans to a family when more than half its citizens favor it.</p>
+    <h3>Your cities${q(`A city leaning to a foreign government has ${b.mismatchAmenity} amenities and loses loyalty every turn. Bigger cities never drop below ${b.loyaltyFloorAbovePop1} loyalty; at 1 population the civ whose government it favors can win it over.`)}</h3>
+    <div class="kv">
+      <span>Government family</span><b>${esc(FAMILY_NAMES[fam])}</b>
+      <span>Citizens behind it</span><b>${fam === "none" ? "–" : `${Math.round(homeShare * 100)}%`}</b>
+      <span>Cities leaning foreign</span><b class="${foreign.length ? "bad" : "good"}">${foreign.length ? foreign.map((c) => `${esc(c.name)} (${esc(FAMILY_NAMES[c.preferred as GovFamily])})`).join(", ") : "none"}</b>
+    </div>
+    <h3>Your government abroad${q("Citizens in rival civs who lean to your government family make your civilian goods count more toward market presence there (economic victory), and make their 1-population cities easier to win over.")}</h3>
+    ${abroad}
+    <h3>Temperament · ${esc(st)}</h3>
     <p class="explain">${esc(STANCE_TIP[st])}</p>
     ${axis(p.ideology.outlook, "Insular", "Extroverted")}
     ${axis(p.ideology.posture, "Defensive", "Offensive")}
-    <p class="explain">Sources: civ lean ${sign(Math.round(p.lean.outlook * lw * 100) / 100)}/${sign(Math.round(p.lean.posture * lw * 100) / 100)}, philosophy ${sign(Math.round(ph.outlook * 100) / 100)}/${sign(Math.round(ph.posture * 100) / 100)}, religion${nat ? ` (${esc(RELIGION_BY_ID[nat].name)})` : ""} ${sign(Math.round(rp.outlook * 100) / 100)}/${sign(Math.round(rp.posture * 100) / 100)}. ${harmony > 0 ? "Philosophy and religion agree: mood " + sign(harmony) + "." : harmony < 0 ? `<span class="bad">Philosophy and religion clash: mood ${sign(harmony)}.</span>` : ""}
-    Extroverted: more cultural pull, longer messenger range, more open to foreign ideas. Insular: resists conversion and loyalty pressure. Offensive: ideological wars give morale. Defensive: morale at home.</p>
-    <h3>Philosophy</h3>${phil}
+    <p class="explain">Your civ's fixed character. Extroverted: messengers reach further. Insular: your cities resist foreign governments, religions and loyalty pressure.</p>
     <h3>National mood ${Math.round(p.mood)}</h3>
     <div class="kv">${mood}</div>
-    <p class="explain">Grievances: ${gr || "none"}. Outrage lowers mood until you fight the offender, then it becomes morale.${calls.length ? ` <span class="warn">${calls.map((c) => `${esc(game.players[c.aggressor].name)} is attacking ${esc(game.players[c.defender].name)}, a fellow ${esc(FAMILY_NAMES[govFamily(p)])} state`).join("; ")}. Your citizens expect you to help.</span>` : ""}</p>
+    <p class="explain">Grievances: ${gr || "none"}. Outrage lowers mood until you fight the offender, then it becomes morale.</p>
     ${governmentPanel().replace("<h2>Government</h2>", "<h3>Government</h3>")}
     ${policyBlock()}
     ${religionBlock()}`;
@@ -1462,12 +1452,10 @@ function religionBlock(): string {
   if (why && why !== `needs ${r.foundFaith} faith`) return head + `<p class="muted">Founding a religion: ${esc(why)}.</p>`;
   const sel = (name: string, items: { id: string; name: string; tooltip?: string }[], cur: string) =>
     items.map((x) => `<button class="${x.id === cur ? "active" : ""}" data-action="relpick:${name}:${x.id}" title="${esc(x.tooltip ?? "")}">${esc(x.name)}</button>`).join("");
-  const after = pick.religion ? ideologyAfter(p, {}) : "";
   const rdef = RELIGION_BY_ID[pick.religion];
   return `${head}
-    <p class="explain">Found a religion for ${r.foundFaith} faith (you have ${Math.round(p.faith)}). Your holy city converts at once and presses on cities nearby; its push on outlook/posture applies once most of your citizens follow it.</p>
-    <p><b>Religion</b></p><div class="acts wrap">${sel("religion", relList.map((x) => ({ id: x.id, name: x.name, tooltip: `outlook ${sign(x.push.outlook)}, posture ${sign(x.push.posture)}; citizens lean ${FAMILY_NAMES[x.family]}` })), pick.religion)}</div>
-    ${rdef ? `<p class="muted">${esc(rdef.name)}: outlook ${sign(rdef.push.outlook)}, posture ${sign(rdef.push.posture)}, citizens lean ${esc(FAMILY_NAMES[rdef.family])}. Your ideology now: ${esc(after)}.</p>` : ""}
+    <p class="explain">Found a religion for ${r.foundFaith} faith (you have ${Math.round(p.faith)}). Your holy city converts at once and presses on cities nearby.</p>
+    <p><b>Religion</b></p><div class="acts wrap">${sel("religion", relList.map((x) => ({ id: x.id, name: x.name })), pick.religion)}</div>
     <p><b>Follower belief</b></p><div class="acts wrap">${sel("follower", fol, pick.follower)}</div>
     <p class="muted">${esc(BELIEF_BY_ID[pick.follower]?.tooltip ?? "")}</p>
     <p><b>Founder belief</b></p><div class="acts wrap">${sel("founder", fdr, pick.founder)}</div>
@@ -1484,10 +1472,10 @@ function cityPoliticsBlock(c: City): string {
     .slice(0, 3)
     .map(([id, v]) => `${esc(RELIGION_BY_ID[id].name)} ${Math.round(v * 100)}%`)
     .join(" · ");
-  const infl = Object.entries(c.influence)
+  const leanings = Object.entries(c.leanings)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
-    .map(([f, v]) => `${esc(FAMILY_NAMES[f as GovFamily])} ${Math.round(v)}`)
+    .map(([f, v]) => `${esc(FAMILY_NAMES[f as GovFamily])} ${Math.round(v * 100)}%`)
     .join(" · ");
   const ok = !c.preferred || prefersOwnGovernment(game, c);
   const mc = messengerCost(game, p);
@@ -1495,13 +1483,13 @@ function cityPoliticsBlock(c: City): string {
   return `<h3>Politics</h3>
     <div class="kv">
       <span>Religion</span><b>${rel ? esc(RELIGION_BY_ID[rel].name) : "none (no majority)"}${faiths ? ` <span class="muted">(${faiths})</span>` : ""}</b>
-      <span>Citizens prefer</span><b class="${ok ? "good" : "bad"}">${c.preferred ? esc(FAMILY_NAMES[c.preferred as GovFamily]) : "–"} government${ok ? "" : ` (yours is ${esc(FAMILY_NAMES[govFamily(p)])}: −loyalty, −1 amenity)`}</b>
-      <span>Influence</span><b>${infl || "–"}</b>
+      <span>Citizens lean</span><b class="${ok ? "good" : "bad"}">${c.preferred ? `${esc(FAMILY_NAMES[c.preferred as GovFamily])} government` : "no majority"}${ok ? "" : ` (yours is ${esc(FAMILY_NAMES[govFamily(p)])}: −loyalty, ${game.balance.politics.mismatchAmenity} amenities)`}</b>
+      <span>Leanings</span><b>${leanings || "–"}</b>
       <span>Loyalty</span><b>${Math.round(c.loyalty)}/100</b>
     </div>
-    <p class="explain">Citizens prefer the government family with the most influence here: your own government (stronger when the city is happy), your philosophy, its religion, and foreign messengers. A city only flips at 1 population.</p>
+    <p class="explain">Governments spread like religions: from this city and every city within ${game.balance.politics.leaningRange} tiles (happy cities and capitals push hardest), and from messengers. A city leaning to a foreign government loses loyalty, but only flips at 1 population.</p>
     <div class="acts">
-      <button data-action="buy-messenger:${c.id}" ${govFamily(p) !== "none" && p.influence >= mc ? "" : "disabled"} title="${govFamily(p) === "none" ? "Adopt a government family first" : "Promotes your government family in a city (3 uses)"}">Messenger · ${mc} influence</button>
+      <button data-action="buy-messenger:${c.id}" ${govFamily(p) !== "none" && p.influence >= mc ? "" : "disabled"} title="${govFamily(p) === "none" ? "Adopt a government family first" : "Converts citizens to your government family, at home or abroad (3 uses)"}">Messenger · ${mc} influence</button>
       <button data-action="buy-preacher:${c.id}" ${rel && p.faith >= pc ? "" : "disabled"} title="${rel ? `Spreads ${RELIGION_BY_ID[rel].name} (3 uses)` : "This city follows no religion"}">Preacher · ${pc} faith</button>
     </div>`;
 }
@@ -1520,7 +1508,7 @@ function influenceUnitCard(u: Unit): string {
   const options = game.cities
     .filter((c) => !influenceTargetError(game, u, c))
     // Skip cities where a spread would change nothing useful.
-    .filter((c) => (u.type === "preacher" ? (c.faiths[u.religion!] ?? 0) < 0.95 : !(c.owner === u.owner && c.preferred === govFamily(me()) && (c.influence[c.preferred] ?? 0) > 2 * Math.max(0, ...Object.entries(c.influence).filter(([k]) => k !== c.preferred).map(([, v]) => v)))))
+    .filter((c) => (u.type === "preacher" ? (c.faiths[u.religion!] ?? 0) < 0.95 : (c.leanings[govFamily(me())] ?? 0) < 0.95))
     .map((c) => ({ c, d: distance(game.map, u.tile, c.tile) }))
     .filter((x) => me().explored[x.c.tile])
     .sort((a, b) => a.d - b.d)
@@ -1540,7 +1528,7 @@ function influenceUnitCard(u: Unit): string {
 }
 
 function spreadText(pv: ReturnType<typeof previewSpread>): string {
-  if (pv.kind === "messenger") return `+${Math.round(pv.amount)} ${FAMILY_NAMES[pv.family as GovFamily]} influence → prefers ${FAMILY_NAMES[pv.after as GovFamily]}${pv.grievance ? `; owner gains ${pv.grievance} grievance` : ""}`;
+  if (pv.kind === "messenger") return `converts ${Math.round(pv.amount * 100)}% to ${FAMILY_NAMES[pv.family as GovFamily]} → ${pv.after === "none" ? "no majority" : `leans ${FAMILY_NAMES[pv.after as GovFamily]}`}${pv.grievance ? `; owner gains ${pv.grievance} grievance` : ""}`;
   return `converts ${Math.round(pv.amount * 100)}% → ${pv.after === "none" ? "no majority" : RELIGION_BY_ID[pv.after!]?.name ?? pv.after}${pv.grievance ? `; owner gains ${pv.grievance} grievance` : ""}`;
 }
 
@@ -1588,7 +1576,7 @@ function victoryPanel(): string {
     culture: "Counter: build culture (domestic tourists come from lifetime culture), close your borders and end trade with them.",
     religious: "Counter: buy preachers to win your cities back, expel theirs, or found your own religion.",
     domination: "Counter: defend your capital, ally against them, and help civs that still hold their capitals.",
-    economic: "Counter: embargo them (end trade), make more goods at home, or leave their government family.",
+    economic: "Counter: end trade with them, expel their messengers, and spread your own government so your citizens stop leaning to theirs.",
   };
   const mine = tracks.get(ui.viewer) ?? [];
   const details = mine
@@ -1682,7 +1670,6 @@ function rivalsPanel(): string {
         allied
           ? `you betray an ally: the alliance ends and your armies get −${bal.alliance.betrayalMorale + (sameFam ? bal.alliance.betrayalSameFamilyExtra : 0)} morale against them for at least ${bal.alliance.betrayalTurns} turns`
           : null,
-        isIdeologicalWar(game, p.id, q.id) ? `an ideological war: +${bal.ideologicalWarMorale} morale for your armies` : null,
         (p.grievances[q.id] ?? 0) >= 1 ? `your grievances against them (${Math.round(p.grievances[q.id])}) turn into morale` : null,
         trading ? "your trade agreement ends (and its science, gold and goods)" : null,
         p.openBordersTo.includes(q.id) || q.openBordersTo.includes(p.id) ? "open borders close" : null,
@@ -1931,11 +1918,6 @@ document.addEventListener("click", (e) => {
       if (!q.isHuman) flash(before && !me().atWarWith.includes(q.id) ? `${q.name} accepted peace.` : `${q.name} refused.`);
       break;
     }
-    case "philosophy":
-      run({ type: "foundPhilosophy", player: pid, philosophy: a });
-      break;
-    case "tenet":
-      run({ type: "adoptTenet", player: pid, tenet: a });
       break;
     case "policy": {
       const draft = [...(ui.policyDraft ?? me().policies)];

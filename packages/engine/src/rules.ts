@@ -7,7 +7,7 @@ import { BUILDINGS, DISTRICTS, type DistrictDef } from "./content/buildings";
 import { CIV_BY_ID, hasAbility } from "./content/civs";
 import { GOVERNMENTS } from "./content/governments";
 import { POLICY_BY_ID } from "./content/politics";
-import { PROJECT_BY_ID, PROJECTS } from "./content/projects";
+import { GOODS_PROJECT, PROJECT_BY_ID, PROJECTS, isGoodsProject } from "./content/projects";
 import { CIVIC_BY_ID, CIVICS, TECH_BY_ID, TECHS, TRADE_CAPACITY_CIVICS, TRADE_CAPACITY_TECHS, type ResearchDef } from "./content/research";
 import { FEATURES, HILLS_YIELD, IMPROVEMENTS, RESOURCES, TERRAIN } from "./content/terrain";
 import { UNITS } from "./content/units";
@@ -223,6 +223,7 @@ export function districtCost(state: GameState, p: Player): number {
 export function buildCost(state: GameState, p: Player, item: { kind: string; id: string }): number {
   if (item.kind === "unit") return UNITS[item.id].cost;
   if (item.kind === "building") return BUILDINGS[item.id].cost;
+  if (isGoodsProject(item)) return Infinity;
   if (item.kind === "project") return (state.balance.victory.science.projectCosts as Record<string, number>)[item.id] ?? 1000;
   return districtCost(state, p);
 }
@@ -308,6 +309,7 @@ export function canBuild(state: GameState, city: City, item: { kind: string; id:
     return districtSite(state, city, d) >= 0;
   }
   if (item.kind === "project") {
+    if (isGoodsProject(item)) return true;
     const def = PROJECT_BY_ID[item.id];
     if (!def || !state.settings.victories.includes("science")) return false;
     if (city.districts["launch-site"] === undefined || !knows(p, def) || p.projects.includes(def.id)) return false;
@@ -322,6 +324,17 @@ export function canBuild(state: GameState, city: City, item: { kind: string; id:
   if (b.river && !state.map.tiles[city.tile].river) return false;
   if (b.coastal && !isCoastal(state, city.tile)) return false;
   return true;
+}
+
+/** True while the city's production goes into civilian goods (the goods project is at the front, or nothing is queued). */
+export function makingGoods(city: City): boolean {
+  return !city.queue.length || isGoodsProject(city.queue[0]);
+}
+
+/** Keep the goods project as the last item of every queue, so a city makes goods whenever it has nothing else to build. */
+export function normalizeQueue(city: City): void {
+  city.queue = city.queue.filter((q) => !isGoodsProject(q)).slice(0, 8);
+  city.queue.push({ kind: "project", id: GOODS_PROJECT });
 }
 
 /** True if another city of the same owner already has this item in its queue (wonders and projects: one at a time). */

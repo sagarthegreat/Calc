@@ -12,7 +12,7 @@ import { maxReligions } from "./religion";
 import { hasAbility } from "./content/civs";
 import { RESOURCES } from "./content/terrain";
 import { UNITS } from "./content/units";
-import { PROJECTS } from "./content/projects";
+import { PROJECTS, isGoodsProject } from "./content/projects";
 import { TECH_BY_ID } from "./content/research";
 import { distance } from "./hex";
 import { isLand } from "./mapgen";
@@ -33,6 +33,7 @@ import {
   hasTradeAgreement,
   isPurchasable,
   resourceVisible,
+  makingGoods,
 } from "./rules";
 import { purchaseCost } from "./commands";
 import type { BuildItem, City, GameState, Player, Unit } from "./types";
@@ -370,7 +371,8 @@ function chooseProduction(state: GameState, p: Player): void {
   const gv = goodsValue(state, p);
   for (const city of cities) {
     const making = city.queue[0];
-    if (making && !(city.queue.length === 1 && making.kind === "unit" && UNITS[making.id].role === "settler" && city.pop < 2)) continue;
+    const stuckSettler = making?.kind === "unit" && UNITS[making.id].role === "settler" && city.pop < 2 && city.queue.filter((q) => !isGoodsProject(q)).length === 1;
+    if (!makingGoods(city) && !stuckSettler) continue;
     let best: BuildItem | null = null;
     let bestV = 0;
     for (const opt of buildOptions(state, city)) {
@@ -382,7 +384,7 @@ function chooseProduction(state: GameState, p: Player): void {
     }
     const cityGoodsBias = city.last.amenityBalance < 0 ? 0.8 : 0;
     if (!best || gv + cityGoodsBias > bestV) {
-      if (city.queue.length) applyCommand(state, { type: "setProduction", player: p.id, city: city.id, queue: [] });
+      if (!makingGoods(city)) applyCommand(state, { type: "setProduction", player: p.id, city: city.id, queue: [] });
     } else {
       applyCommand(state, { type: "setProduction", player: p.id, city: city.id, queue: [best] });
     }

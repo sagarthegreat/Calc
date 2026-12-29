@@ -1,31 +1,26 @@
 /**
- * Politics AI: philosophy and tenets, religion, policy cards, messengers and preachers, expulsions,
- * alliances and answering solidarity calls. Acts only through applyCommand.
+ * Politics AI: religion, policy cards, messengers and preachers, expulsions, alliances and
+ * helping allies under attack. Acts only through applyCommand.
  */
 import { victoryTrack } from "./victory";
 import { applyCommand } from "./commands";
 import { militaryPower } from "./combat";
 import { CIV_BY_ID } from "./content/civs";
 import { GOVERNMENTS, type GovFamily } from "./content/governments";
-import { PHILOSOPHY_BY_ID, RELIGIONS } from "./content/politics";
+import { RELIGIONS } from "./content/politics";
 import { UNITS, isInfluenceUnit } from "./content/units";
 import { distance } from "./hex";
 import {
   allyIds,
-  autoPhilosophy,
   distanceFromEmpire,
   govFamily,
   influenceTargetError,
   isAllied,
   messengerCost,
   messengerRange,
-  philosophyIsDue,
   previewSpread,
   setPolicies,
-  solidarityCalls,
-  solidarityCare,
   suggestPolicies,
-  tenetsOwed,
   policySwapCost,
 } from "./politics";
 import { beliefsLeft, cannotFoundReligion, majorityReligion, preacherCost, religionsLeft } from "./religion";
@@ -33,7 +28,7 @@ import { random, type RngHolder } from "./rng";
 import { citiesOf, knows } from "./rules";
 import type { City, GameState, Player, Unit } from "./types";
 
-/** Family the AI wants: what most of its citizens prefer, else its philosophy's, else its ideology's. */
+/** Family the AI wants: what most of its citizens lean to, else what its temperament suggests. */
 export function aiPreferredFamily(state: GameState, p: Player): GovFamily {
   const tally = new Map<string, number>();
   let total = 0;
@@ -51,7 +46,6 @@ export function aiPreferredFamily(state: GameState, p: Player): GovFamily {
     }
   }
   if (best) return best as GovFamily;
-  if (p.philosophy) return PHILOSOPHY_BY_ID[p.philosophy].family;
   const { outlook, posture } = p.ideology;
   if (posture > 0.35) return "autocratic";
   if (outlook > 0.25) return "republican";
@@ -155,6 +149,8 @@ function bestInfluenceTarget(state: GameState, p: Player, u: Unit): City | null 
       if (!pv.ok) continue;
       v = own ? 6 : 2 + 2 * Math.max(0, p.ideology.outlook);
       if (pv.after === fam) v += 3;
+      // Traders want rival citizens on their side: it boosts their goods abroad.
+      if (!own && p.ai.focus === "economic") v += 2;
       // Insular civs mostly send counter-messengers home.
       if (!own && p.ideology.outlook < -0.2) v *= 0.4;
     } else {
@@ -232,18 +228,18 @@ function expelForeigners(state: GameState, p: Player): void {
   }
 }
 
-function answerSolidarity(state: GameState, p: Player, rng: RngHolder): void {
+/** Allies under attack call for help; the AI joins when it can make a difference. */
+function answerAllies(state: GameState, p: Player, rng: RngHolder): void {
   if (p.atWarWith.length || state.turn < state.balance.ai.warMinTurn) return;
-  const calls = solidarityCalls(state, p).filter((x) => !x.joined);
-  // Allies under attack call too.
+  const calls: { defender: number; aggressor: number }[] = [];
   for (const a of allyIds(state, p.id)) {
     for (const w of state.wars) {
       const defender = w.aggressor === w.a ? w.b : w.a;
-      if (defender === a && w.aggressor !== p.id && !p.atWarWith.includes(w.aggressor)) calls.push({ defender, aggressor: w.aggressor, joined: false });
+      if (defender === a && w.aggressor !== p.id && !p.atWarWith.includes(w.aggressor)) calls.push({ defender, aggressor: w.aggressor });
     }
   }
   if (!calls.length) return;
-  const care = solidarityCare(state, p) + 0.2 * Math.max(0, p.ideology.posture);
+  const care = 0.5 + 0.2 * Math.max(0, p.ideology.posture);
   if (random(rng) > care * state.balance.ai.solidarityJoinChance) return;
   const mine = militaryPower(state, p.id);
   for (const c of calls) {
@@ -257,12 +253,11 @@ function answerSolidarity(state: GameState, p: Player, rng: RngHolder): void {
 }
 
 export function politicsAi(state: GameState, p: Player, rng: RngHolder): void {
-  if (philosophyIsDue(state, p) || tenetsOwed(p) > 0) autoPhilosophy(state, p);
   foundReligionIfAble(state, p);
   managePolicies(state, p);
   expelForeigners(state, p);
   manageInfluenceUnits(state, p);
   aiRespondAlliance(state, p.id);
   seekAlliances(state, p);
-  answerSolidarity(state, p, rng);
+  answerAllies(state, p, rng);
 }

@@ -15,7 +15,7 @@ import {
   upgradeCost,
 } from "./combat";
 import { BUILDINGS } from "./content/buildings";
-import { isAllied, isIdeologicalWar, restlessnessMood } from "./politics";
+import { isAllied } from "./politics";
 import { threatWarBonus } from "./ai-victory";
 import { originalCapital } from "./victory";
 import { UNITS, type UnitClass } from "./content/units";
@@ -185,7 +185,7 @@ function considerWar(state: GameState, p: Player, rng: RngHolder): void {
   if (p.mood < 40) return;
   // Grievances and restlessness push toward war.
   const outrage = Object.values(p.grievances).reduce((s, v) => s + v, 0);
-  const pressure = Math.min(ai.warPressureMax, (outrage / 60) * ai.warGrievanceWeight + (-restlessnessMood(state, p) / 10) * ai.warRestlessWeight);
+  const pressure = Math.min(ai.warPressureMax, (outrage / 60) * ai.warGrievanceWeight);
   const focusMult = p.ai.focus === "domination" ? ai.victory.dominationWarMult : 1;
   const chance = ai.warCheckChance * (0.5 + p.ideology.posture) * (1 + pressure) * focusMult;
   if (chance <= 0 || random(rng) >= chance) return;
@@ -207,7 +207,7 @@ function considerWar(state: GameState, p: Player, rng: RngHolder): void {
     const overseas = state.map.tiles[myCap.tile].area !== state.map.tiles[target.tile].area;
     if (overseas && !canFightOverseas(state, p, q)) continue;
     if (isAllied(state, p.id, q)) continue;
-    const score = (overseas ? ai.naval.overseasWarMult : 1) * (ratio / (1 + d / 10)) * (1 + Math.min(1, (p.grievances[q] ?? 0) / 30)) * (isIdeologicalWar(state, p.id, q) ? 1.3 : 1) * threatWarBonus(state, q) * (p.ai.focus === "domination" && originalCapital(state, q)?.owner === q ? 1.3 : 1);
+    const score = (overseas ? ai.naval.overseasWarMult : 1) * (ratio / (1 + d / 10)) * (1 + Math.min(1, (p.grievances[q] ?? 0) / 30)) * threatWarBonus(state, q) * (p.ai.focus === "domination" && originalCapital(state, q)?.owner === q ? 1.3 : 1);
     if (score > bestScore) {
       bestScore = score;
       best = q;

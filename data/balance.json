@@ -136,9 +136,7 @@
         "cityAmenities": -2
       }
     ],
-    "debtPenalty": -10,
-    "ideologyClashPenalty": 8,
-    "ideologyReinforceBonus": 4
+    "debtPenalty": -10
   },
   "goods": {
     "productionToGoods": 1.0,
@@ -272,13 +270,15 @@
       "needOwnCapital": true
     },
     "economic": {
-      "_doc": "For every living rival, your export total into its market must beat its domestic total × threshold and also minExport + minExportPerTurn × turn (so tiny early markets cannot hand out a win).",
-      "threshold": 0.75,
+      "_doc": "Works like tourism. Every turn each civ's civilian goods (quantity × quality) build presence in every rival it has met, times the bonuses below. A rival's home market grows by its production × homeProductionWeight each turn. You win when your presence in every living rival beats its home market × threshold, and also minExport + minExportPerTurn × turn.",
+      "threshold": 1.0,
+      "homeProductionWeight": 3.0,
       "minExport": 0,
-      "minExportPerTurn": 10,
+      "minExportPerTurn": 20,
+      "tradeBonus": 0.5,
       "allianceBonus": 0.5,
       "openBordersBonus": 0.25,
-      "sameFamilyBonus": 0.25
+      "leaningBonus": 1.0
     }
   },
   "ai": {
@@ -373,7 +373,7 @@
     "perCivic": 1,
     "perPop": 1,
     "perCity": 3,
-    "gdpDivisor": 400
+    "gdpDivisor": 1200
   },
   "combat": {
     "damageBase": 30,
@@ -501,24 +501,22 @@
     }
   },
   "politics": {
-    "_doc": "Milestone 5: philosophy, ideology, influence counters, messengers, grievances, solidarity, restlessness, alliances, policy cards.",
-    "leanWeight": 0.5,
-    "tenetShift": 0.12,
-    "religionWeight": 1.0,
-    "philosophyCivicCount": 2,
-    "clashThreshold": 0.15,
-    "influenceDecay": 0.05,
-    "homeInfluence": 3,
+    "_doc": "Politics spreads like religion: every city spreads its owner's government family to cities nearby (more when happy, most from the capital); messengers convert citizens. Citizens leaning to a foreign family cause unrest and lose loyalty; your leaning abroad makes your goods count more toward economic victory.",
+    "leaningRange": 8,
+    "leaningPerCity": 1.0,
+    "capitalLeaning": 2.0,
+    "selfLeaning": 1.5,
+    "leaningRate": 0.08,
+    "maxLeaningShift": 0.1,
+    "majorityShare": 0.5,
+    "messengerSpread": 0.25,
     "homeHappyPerAmenity": 0.25,
     "homeHappyMin": 0.25,
     "homeHappyMax": 2.0,
-    "philosophyInfluence": 1.5,
-    "religionInfluence": 1.5,
-    "messengerInfluence": 25,
     "agoraInfluenceBonus": 0.5,
     "insularResist": 0.6,
     "lamasResist": 0.5,
-    "mismatchAmenity": -1,
+    "mismatchAmenity": -2,
     "foreignReligionAmenity": -1,
     "civicDiscountFromMessengers": 0.25,
     "civicDiscountMax": 0.6,
@@ -544,20 +542,6 @@
       "maxMorale": 15,
       "betrayal": 8
     },
-    "solidarity": {
-      "mood": 6,
-      "maxMood": 12,
-      "morale": 10,
-      "careMin": 0.1,
-      "careExponent": 1.5
-    },
-    "restlessness": {
-      "graceTurns": 30,
-      "perTurn": 0.1,
-      "max": 10,
-      "postureMin": 0.0
-    },
-    "ideologicalWarMorale": 10,
     "alliance": {
       "sharedEnemyMorale": 8,
       "betrayalMorale": 20,

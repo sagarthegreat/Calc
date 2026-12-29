@@ -1,4 +1,5 @@
 import { aiAnswerProposal, runAiTurn } from "./ai";
+import { GOODS_PROJECT, isGoodsProject } from "./content/projects";
 import { makeBalance, type Balance, type DeepPartial } from "./balance";
 import { applyCommand, type Command, type CommandResult } from "./commands";
 import { CIVS, CIV_BY_ID } from "./content/civs";
@@ -9,7 +10,7 @@ import { emptyStats, processWorldTurn } from "./turn";
 import type { GameSettings, GameState, Player } from "./types";
 import { createUnit } from "./units";
 
-export const STATE_VERSION = 5;
+export const STATE_VERSION = 6;
 
 export interface NewGameOptions extends Partial<GameSettings> {
   seed: number;
@@ -70,16 +71,12 @@ export function createGame(opts: NewGameOptions): GameState {
       warWeariness: 0,
       moodEffects: [],
       generalsCommissioned: 0,
-      philosophy: null,
-      philosophyDue: -1,
-      tenets: [],
       religion: null,
       influence: 0,
       grievances: {},
       policies: [],
       policyFree: true,
       tierSeen: {},
-      peaceTurns: 0,
       betrayals: [],
       monopolies: [],
       tradeRefusals: {},
@@ -211,6 +208,34 @@ export function saveGame(state: GameState): string {
 
 export function loadGame(json: string): GameState {
   const s = JSON.parse(json) as GameState;
+  if (s.version === 5) migrateV5(s);
   if (s.version !== STATE_VERSION) throw new Error(`Unsupported save version ${s.version}`);
   return s;
+}
+
+/** Version 5 kept influence counters per family; version 6 keeps citizens' shares, like religion. */
+function migrateV5(s: GameState): void {
+  type Old = { influence?: Record<string, number> };
+  for (const c of s.cities) {
+    const old = (c as unknown as Old).influence ?? {};
+    const total = Object.values(old).reduce((a, b) => a + b, 0);
+    c.leanings = {};
+    if (total > 0) for (const [k, v] of Object.entries(old)) if (v / total >= 0.005) c.leanings[k] = v / total;
+    delete (c as unknown as Old).influence;
+    c.queue = c.queue.filter((q) => !isGoodsProject(q));
+    c.queue.push({ kind: "project", id: GOODS_PROJECT });
+    let best = "";
+    let bestShare = s.balance.politics?.majorityShare ?? 0.5;
+    for (const [k, v] of Object.entries(c.leanings)) if (v > bestShare) [best, bestShare] = [k, v];
+    c.preferred = best;
+  }
+  for (const p of s.players) {
+    const o = p as unknown as Record<string, unknown>;
+    delete o.philosophy;
+    delete o.philosophyDue;
+    delete o.tenets;
+    delete o.peaceTurns;
+    p.ideology = { ...p.lean };
+  }
+  s.version = 6;
 }

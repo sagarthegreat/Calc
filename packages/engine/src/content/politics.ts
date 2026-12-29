@@ -1,5 +1,5 @@
 /**
- * Politics content: philosophies, tenets, religions, beliefs and policy cards.
+ * Politics content: religions, beliefs and policy cards.
  * All names are original. Pushes are on the two ideology axes (outlook: -1 insular .. +1 extroverted,
  * posture: -1 defensive .. +1 offensive). Numbers that are not structural live in balance.politics.
  */
@@ -9,58 +9,6 @@ export interface Push {
   outlook: number;
   posture: number;
 }
-
-export interface PhilosophyDef {
-  id: string;
-  name: string;
-  /** Founding push (the big one). */
-  push: Push;
-  /** Government family its citizens lean toward. */
-  family: Exclude<GovFamily, "none">;
-  tooltip: string;
-}
-
-/** One per civ, never shared. 16 so every seat can found its own. */
-export const PHILOSOPHIES: PhilosophyDef[] = [
-  { id: "open-road", name: "Way of the Open Road", push: { outlook: 0.45, posture: 0.0 }, family: "republican", tooltip: "Travel and exchange make people wise." },
-  { id: "ledger", name: "Creed of the Ledger", push: { outlook: 0.4, posture: -0.15 }, family: "republican", tooltip: "Fair dealing is the highest virtue." },
-  { id: "many-voices", name: "Assembly of Many Voices", push: { outlook: 0.3, posture: -0.25 }, family: "republican", tooltip: "Every citizen should be heard." },
-  { id: "frontier", name: "Frontier Spirit", push: { outlook: 0.25, posture: 0.3 }, family: "republican", tooltip: "Fortune favors those who push outward." },
-  { id: "iron-mandate", name: "Iron Mandate", push: { outlook: -0.3, posture: 0.4 }, family: "autocratic", tooltip: "Order comes from a single strong hand." },
-  { id: "blade-code", name: "Code of the Blade", push: { outlook: -0.1, posture: 0.45 }, family: "autocratic", tooltip: "Honor is won on the field." },
-  { id: "stone-garden", name: "Stone Garden", push: { outlook: -0.4, posture: 0.05 }, family: "autocratic", tooltip: "A realm, like a garden, needs walls and a gardener." },
-  { id: "throne-sun", name: "Sun Throne Teaching", push: { outlook: 0.1, posture: 0.25 }, family: "autocratic", tooltip: "The ruler is the center around which all turns." },
-  { id: "hearth", name: "Ancestral Hearth", push: { outlook: -0.4, posture: -0.2 }, family: "collectivist", tooltip: "The clan before the self." },
-  { id: "granary", name: "Common Granary", push: { outlook: 0.1, posture: -0.35 }, family: "collectivist", tooltip: "No one eats while a neighbor starves." },
-  { id: "great-march", name: "The Great March", push: { outlook: 0.05, posture: 0.4 }, family: "collectivist", tooltip: "Together the people move mountains, and borders." },
-  { id: "still-water", name: "School of Still Water", push: { outlook: -0.45, posture: -0.35 }, family: "collectivist", tooltip: "Contentment lies in needing nothing from outside." },
-  { id: "sacred-order", name: "Sacred Order", push: { outlook: -0.2, posture: 0.25 }, family: "theocratic", tooltip: "Heaven's law is the realm's law." },
-  { id: "lantern", name: "Teaching of the Lantern", push: { outlook: 0.35, posture: 0.15 }, family: "theocratic", tooltip: "Carry the light to every dark place." },
-  { id: "quiet-temple", name: "Quiet Temple", push: { outlook: -0.25, posture: -0.3 }, family: "theocratic", tooltip: "Prayer, not conquest, keeps the realm whole." },
-  { id: "eternal-flame", name: "Eternal Flame", push: { outlook: 0.15, posture: 0.4 }, family: "theocratic", tooltip: "The flame must spread or it goes out." },
-];
-export const PHILOSOPHY_BY_ID: Record<string, PhilosophyDef> = Object.fromEntries(PHILOSOPHIES.map((x) => [x.id, x]));
-
-export interface TenetDef {
-  id: string;
-  name: string;
-  /** Direction; scaled by balance.politics.tenetShift. */
-  dir: Push;
-  tooltip: string;
-}
-
-/** Later tenets: one is adopted each time the civ reaches a new civic era. Each moves the stats a little. */
-export const TENETS: TenetDef[] = [
-  { id: "hospitality", name: "Hospitality", dir: { outlook: 1, posture: 0 }, tooltip: "Welcome strangers: more extroverted." },
-  { id: "tradition", name: "Tradition", dir: { outlook: -1, posture: 0 }, tooltip: "Keep the old ways: more insular." },
-  { id: "valor", name: "Valor", dir: { outlook: 0, posture: 1 }, tooltip: "Glory in arms: more offensive." },
-  { id: "restraint", name: "Restraint", dir: { outlook: 0, posture: -1 }, tooltip: "Fight only when forced: more defensive." },
-  { id: "mission", name: "Mission", dir: { outlook: 0.7, posture: 0.7 }, tooltip: "Spread the word, by force if needed." },
-  { id: "sanctuary", name: "Sanctuary", dir: { outlook: 0.7, posture: -0.7 }, tooltip: "Be a refuge for all peoples." },
-  { id: "bulwark", name: "Bulwark", dir: { outlook: -0.7, posture: -0.7 }, tooltip: "Our walls are our freedom." },
-  { id: "dominion", name: "Dominion", dir: { outlook: -0.7, posture: 0.7 }, tooltip: "Take what we need and keep it." },
-];
-export const TENET_BY_ID: Record<string, TenetDef> = Object.fromEntries(TENETS.map((x) => [x.id, x]));
 
 export interface ReligionDef {
   id: string;

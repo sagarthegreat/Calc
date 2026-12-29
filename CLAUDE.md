@@ -14,6 +14,8 @@ When the spec is silent, use the Civ VI mechanic. When the spec contradicts Civ 
 
 - **Messengers and religious units are units.** Messengers are bought with culture and religious units with faith. Both travel to foreign cities and act there. If any line in the spec says they are abstract, this override wins.
 - Keep their actions simple: one "spread" action per turn, plus auto-travel to a chosen city, so they do not become micromanagement.
+- **Politics works like religion (user decision).** Each city's citizens split between government families and lean to one at a majority. Every city spreads its owner's family to itself and nearby cities; messengers convert citizens. Politics acts through loyalty (cities leaning foreign lose it) and the economic victory (rival citizens leaning to your family boost your goods there). There are no unique philosophies, tenets, solidarity, restlessness or ideological wars.
+- **Civilian goods are a city-center project that acts like tourism (user decision).** The Civilian Goods project turns a city's production into goods and ends every queue. Goods value builds presence in every met rival each turn; economic victory is presence beating every rival's home market, which grows with its production.
 
 ## Filling gaps with Civ VI
 
@@ -40,13 +42,13 @@ Game mechanics may follow Civ VI. Names, text, art, icons, music, leader present
 ## Spec rules that deliberately differ from Civ VI (do not revert)
 
 - Population multiplies city yields; amenity demand per citizen grows faster than population.
-- Civilian goods are a yield like science, pooled empire-wide, paused in a city while it builds a district, building or unit. Goods value = quantity × quality. Happiness from goods has diminishing returns per citizen.
+- Civilian goods are pooled empire-wide and made by the Civilian Goods city project (see overrides). Goods value = quantity × quality. Happiness from goods has diminishing returns per citizen.
 - Migration follows city attraction; loyalty is only at risk once a city falls to 1 population.
 - Tech and civics diffusion only happen through trade routes. Trade routes are abstract agreements, with no trader units.
 - Units fight in armies led by generals. Morale is tracked per army and scales combat strength (0 morale = 0 strength).
 - No binding deals. War weariness, grievances, government solidarity and restlessness work as the spec describes.
-- Each civ founds a unique philosophy. Governments come in families across three tiers, with the spec's switching rules.
-- Victories: science, culture and religious work as in Civ VI. Domination and economic (market dominance) follow the spec.
+- Governments come in families across three tiers, with the spec's switching rules. Families spread between cities like religions (see overrides).
+- Victories: science, culture and religious work as in Civ VI. Domination follows the spec; economic works like tourism (see overrides).
 - Naval combat uses sea regions; air strikes are chosen per wing per turn, as the spec describes.
 
 ## Tech stack

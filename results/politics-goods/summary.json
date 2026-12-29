@@ -1,0 +1,218 @@
+{
+  "games": 40,
+  "lead": [
+    {
+      "turn": 50,
+      "scoreRatio": 1.1871413595067033,
+      "techGap": 0.4380357142857143,
+      "techRatio": 1.069438383117991,
+      "sciRatio": 1.321044050595273,
+      "popRatio": 1.3803759020876227,
+      "sciCv": 0.1812261839550709
+    },
+    {
+      "turn": 100,
+      "scoreRatio": 1.2086080004276927,
+      "techGap": 1.21875,
+      "techRatio": 1.0777663171830745,
+      "sciRatio": 1.4006182869339983,
+      "popRatio": 1.3954297753667115,
+      "sciCv": 0.27834454275032716
+    },
+    {
+      "turn": 150,
+      "scoreRatio": 1.2128340383459948,
+      "techGap": 1.4600595238095238,
+      "techRatio": 1.062262253303878,
+      "sciRatio": 1.4032537220698562,
+      "popRatio": 1.3372015787039015,
+      "sciCv": 0.2884758495422593
+    },
+    {
+      "turn": 200,
+      "scoreRatio": 1.2323756328780615,
+      "techGap": 1.5836904761904758,
+      "techRatio": 1.0513155718299763,
+      "sciRatio": 1.360006219258762,
+      "popRatio": 1.3740619342574234,
+      "sciCv": 0.27158830581175447
+    },
+    {
+      "turn": 250,
+      "scoreRatio": 1.2752415530945145,
+      "techGap": 2.1653439153439153,
+      "techRatio": 1.0584007917087226,
+      "sciRatio": 1.397033547393172,
+      "popRatio": 1.4034267927829074,
+      "sciCv": 0.27205977302124174
+    },
+    {
+      "turn": 300,
+      "scoreRatio": 1.249987916294902,
+      "techGap": 2.5199134199134203,
+      "techRatio": 1.0598847808426706,
+      "sciRatio": 1.463594112666403,
+      "popRatio": 1.4019290789910561,
+      "sciCv": 0.30569173507663944
+    }
+  ],
+  "leadGrewShare": 0,
+  "leaderPersistence": 0,
+  "refusal": {
+    "pairs": 20,
+    "paysOffShare": 0.45,
+    "paysOffTechShare": 0.4,
+    "paysOffAbsShare": 0.55,
+    "meanAbsScoreDelta": 10.3,
+    "othersScoreDelta": 40.110714285714295,
+    "meanSciDelta": 0.19085826226210897,
+    "meanShareDelta": -0.015325558979943827,
+    "meanTechDelta": -1.5,
+    "meanRankDelta": -0.3,
+    "byCivs": {
+      "4": {
+        "n": 4,
+        "paysOff": 2
+      },
+      "5": {
+        "n": 4,
+        "paysOff": 2
+      },
+      "6": {
+        "n": 4,
+        "paysOff": 2
+      },
+      "7": {
+        "n": 4,
+        "paysOff": 1
+      },
+      "8": {
+        "n": 4,
+        "paysOff": 2
+      }
+    }
+  },
+  "split": {
+    "strongSci": 321211.2568719551,
+    "strongGold": 332501.03280860244,
+    "strongDiff": 113454.5736186747,
+    "weakSci": 270534.70839624864,
+    "weakGold": 48104.24981344577,
+    "weakDiff": 532495.6066608846,
+    "leaderSci": 128495.65675327105,
+    "leaderGold": 123218.33173608074,
+    "leaderDiff": 39215.71063191372,
+    "laggardSci": 64496.70631614328,
+    "laggardGold": -23501.802103486636,
+    "laggardDiff": 148097.79039862019,
+    "leaderBaseSci": 761936.6397499997,
+    "laggardBaseSci": 325821.03524999996,
+    "strongTotal": 767166.8632992322,
+    "weakTotal": 851134.5648705789,
+    "strongToWeak": 0.9013461501424107,
+    "weakDiffShare": 0.625630339359857
+  },
+  "war": {
+    "warsPerGame": 4.8,
+    "gamesWithWar": 0.95,
+    "meanWarTurns": 22.541666666666668,
+    "aggressorTookCityShare": 0.3020833333333333,
+    "aggressorLostCityShare": 0.0625,
+    "citiesConqueredPerGame": 6.25,
+    "unitsLostPerGame": 45.6,
+    "eliminationsPerGame": 0.8,
+    "topCityShareFinal": 0.2949305539146823,
+    "runawayShare": 0.2,
+    "conquerorMeanRank": 2.6470588235294117,
+    "conquerorScoreShare": 0.22406496911869794,
+    "peacefulMeanRank": 4.08955223880597,
+    "peacefulScoreShare": 0.1506566841178546,
+    "offensiveWarsShare": 0.71875
+  },
+  "politics": {
+    "religionsFoundedPerGame": 3.6,
+    "citiesFollowingAReligion": 0.9891234629444998,
+    "topReligionCityShare": 0.5045426473428758,
+    "loyaltyFlipsPerGame": 1.3,
+    "citiesPreferringForeignGov": 0.019008415347206757,
+    "betrayalsPerGame": 0,
+    "alliancesActiveAvg": 3.5748168621316587,
+    "messengerSpreadsPerGame": 203.9,
+    "preacherSpreadsPerGame": 403.3,
+    "grievanceMoodAvg": -3.39974545837734,
+    "religionFounderMeanRank": 3.4444444444444446,
+    "nonFounderMeanRank": 4,
+    "stanceConquerorShare": 0.05,
+    "stanceConquerorMeanRank": 2.1666666666666665,
+    "stanceCrusaderShare": 0.4083333333333333,
+    "stanceCrusaderMeanRank": 3.63265306122449,
+    "stanceHermitShare": 0.175,
+    "stanceHermitMeanRank": 3.7142857142857144,
+    "stanceMissionaryShare": 0.36666666666666664,
+    "stanceMissionaryMeanRank": 3.8863636363636362,
+    "family_republican_share": 0.5961538461538461,
+    "family_autocratic_share": 0.18269230769230768,
+    "family_collectivist_share": 0.14423076923076922,
+    "family_theocratic_share": 0.07692307692307693
+  },
+  "victory": {
+    "decidedBeforeLimitShare": 1,
+    "meanTurnsPlayed": 304.85,
+    "share_science": 0.35,
+    "meanTurn_science": 346.85714285714283,
+    "share_culture": 0.35,
+    "meanTurn_culture": 298,
+    "share_religious": 0.15,
+    "meanTurn_religious": 242,
+    "share_domination": 0,
+    "meanTurn_domination": 0,
+    "share_economic": 0.15,
+    "meanTurn_economic": 285.6666666666667,
+    "share_score": 0,
+    "runnerUpProgress_science": 0.3194,
+    "runnerUpProgress_culture": 0.6169500000000001,
+    "runnerUpProgress_religious": 0.5512500000000001,
+    "runnerUpProgress_domination": 0.1167,
+    "runnerUpProgress_economic": 0.792,
+    "winnerFocusMatchShare": 0.95,
+    "winnerTopScoreShare": 0.65,
+    "focus_science_share": 0.20192307692307693,
+    "focus_culture_share": 0.18269230769230768,
+    "focus_religious_share": 0.20192307692307693,
+    "focus_domination_share": 0.019230769230769232,
+    "focus_economic_share": 0.3942307692307692,
+    "refuserWinShare": 0.1,
+    "sameCivBaselineWinShare": 0.35
+  },
+  "naval": {
+    "seaRouteShare": 0.07439088445269226,
+    "raidedRouteShare": 0.046579869302753735,
+    "raidTurnsPerGame": 133.9,
+    "privateerRaidTurnsPerGame": 6.65,
+    "blockadeTurnsPerGame": 15.05,
+    "peakShipsPerGame": 4.65,
+    "peakWingsPerGame": 11.1,
+    "gamesWithAirWings": 0.6,
+    "strikesPerGame": 30.95,
+    "interceptsPerGame": 3.15,
+    "wingsLostPerGame": 0,
+    "controlledRegionShare": 0.040564035116259035,
+    "citiesChangedHandsPerGame": 7.55,
+    "overseasShareOfCityChanges": 0.052980132450331126
+  },
+  "pacing": {
+    "techsAt100": 15.658630952380951,
+    "techsAt200": 29.533571428571427,
+    "techsFinal": 41.79470238095238,
+    "avgPopFinal": 92.27565476190476,
+    "avgCitiesFinal": 10.140833333333333,
+    "flipsPerGame": 7.55,
+    "crossBorderMigrantsPerGame": 113.1,
+    "goodsCityShare": 0.2643404736922955,
+    "avgGoodsPerCitizen": 0.28929286505121776,
+    "avgAmenityBalance": 0.7302558933787727,
+    "avgPartners": 3.094557047893282,
+    "eliminationsPerGame": 0.8,
+    "medianMsPerGame": 7030
+  }
+}

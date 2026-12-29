@@ -4,8 +4,7 @@ import {
   grievanceMood,
   hashInts,
   majorityReligion,
-  restlessnessMood,
-  solidarityMood,
+  makingGoods,
   stance,
   stepTurn,
   techCount,
@@ -77,14 +76,11 @@ export interface PoliticsResult {
   loyaltyFlips: number;
   /** Average share of cities preferring a foreign government family. */
   mismatchShare: number;
-  ideologicalWars: number;
   betrayals: number;
   avgAlliances: number;
   messengerSpreads: number;
   preacherSpreads: number;
   avgGrievanceMood: number;
-  avgSolidarityMood: number;
-  avgRestlessMood: number;
   /** Government family counts at the end. */
   families: Record<string, number>;
 }
@@ -204,7 +200,7 @@ export function runGame(spec: GameSpec): GameResult {
   let amenSum = 0;
   let samples = 0;
   const moodSum = g.players.map(() => 0);
-  const pol = { mismatch: 0, mismatchN: 0, allianceTurns: 0, ideological: 0, betrayals: 0, msg: 0, pre: 0, griev: 0, soli: 0, rest: 0, moodN: 0, loyaltyFlips: 0 };
+  const pol = { mismatch: 0, mismatchN: 0, allianceTurns: 0, betrayals: 0, msg: 0, pre: 0, griev: 0, moodN: 0, loyaltyFlips: 0 };
   const seenWars = new Set<string>();
 
   let played = 0;
@@ -293,22 +289,19 @@ export function runGame(spec: GameSpec): GameResult {
       const k = `${w.a}-${w.b}-${w.since}`;
       if (!seenWars.has(k)) {
         seenWars.add(k);
-        if (w.ideological) pol.ideological++;
       }
     }
     for (const p of g.players) {
       if (!p.alive) continue;
       moodSum[p.id] += p.mood;
       pol.griev += grievanceMood(g, p);
-      pol.soli += solidarityMood(g, p);
-      pol.rest += restlessnessMood(g, p);
       pol.moodN++;
     }
     for (const c of g.cities) {
       pol.mismatchN++;
       if (c.preferred && c.preferred !== govFamily(g.players[c.owner])) pol.mismatch++;
       cityTurns++;
-      if (c.queue.length === 0) goodsCityTurns++;
+      if (makingGoods(c)) goodsCityTurns++;
     }
     const seen = new Set<string>();
     for (const w of g.wars) {
@@ -407,14 +400,11 @@ export function runGame(spec: GameSpec): GameResult {
     topReligionShare: Math.max(0, ...relCount.values()) / nc,
     loyaltyFlips: pol.loyaltyFlips,
     mismatchShare: pol.mismatchN ? pol.mismatch / pol.mismatchN : 0,
-    ideologicalWars: pol.ideological,
     betrayals: pol.betrayals,
     avgAlliances: pol.allianceTurns / played,
     messengerSpreads: pol.msg,
     preacherSpreads: pol.pre,
     avgGrievanceMood: pol.moodN ? pol.griev / pol.moodN : 0,
-    avgSolidarityMood: pol.moodN ? pol.soli / pol.moodN : 0,
-    avgRestlessMood: pol.moodN ? pol.rest / pol.moodN : 0,
     families,
   };
   const { balance: _b, ...specOut } = spec;

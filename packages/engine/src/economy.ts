@@ -25,6 +25,7 @@ import {
   techCount,
   tileYields,
   tradePartners,
+  makingGoods,
 } from "./rules";
 import { addYields, emptyYields, YIELD_TYPES, type City, type GameState, type Player, type Yields } from "./types";
 
@@ -155,9 +156,9 @@ export function computeCityBase(state: GameState, city: City, ctx: PlayerCtx): C
     yields.culture = 0;
   }
 
-  // Civilian goods: a city that is not building anything turns its production into goods.
+  // Civilian goods: a city running the goods project turns its production into goods.
   let goods = 0;
-  if (city.queue.length === 0) {
+  if (makingGoods(city)) {
     goods = (yields.production * b.goods.productionToGoods * (1 + governmentBonus(p, "goods"))) / Math.pow(ctx.quality, b.goods.unitCostExponent);
   }
   return { yields, goods, housing: hous, amenityBase, worked };

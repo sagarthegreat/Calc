@@ -28,3 +28,14 @@ export const PROJECTS: ProjectDef[] = [
 ];
 
 export const PROJECT_BY_ID: Record<string, ProjectDef> = Object.fromEntries(PROJECTS.map((p) => [p.id, p]));
+
+/** The city-center project that turns all of a city's production into civilian goods. It never finishes. */
+export const GOODS_PROJECT = "civilian-goods";
+export const GOODS_PROJECT_INFO = {
+  name: "Civilian Goods",
+  tooltip: "City-center project: all production becomes civilian goods, which keep your citizens happy and build your market presence abroad. Runs until something else is queued in front of it.",
+};
+
+export function isGoodsProject(item: { kind: string; id: string } | undefined): boolean {
+  return !!item && item.kind === "project" && item.id === GOODS_PROJECT;
+}

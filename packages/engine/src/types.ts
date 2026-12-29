@@ -147,13 +147,8 @@ export interface Player {
   /** Temporary national mood changes (for example after a conquest). */
   moodEffects: MoodEffect[];
   generalsCommissioned: number;
-  /** Civ's starting lean (with jitter); ideology = lean × weight + philosophy + religion. */
+  /** Civ's temperament (with jitter); its ideology, which shapes AI behavior and resistance to foreign ideas. */
   lean: Ideology;
-  /** Founded philosophy id (unique per game), or null until founded. */
-  philosophy: string | null;
-  /** Turn the philosophy (or a tenet) became due; humans get one turn to choose before it is picked for them. */
-  philosophyDue: number;
-  tenets: string[];
   /** Religion this civ founded, or null. */
   religion: string | null;
   /** Influence points (from culture) that buy messengers. */
@@ -166,8 +161,6 @@ export interface Player {
   policyFree: boolean;
   /** Highest government tier seen per family through foreign messengers (civic discounts). */
   tierSeen: Record<string, number>;
-  /** Consecutive turns at peace (restlessness). */
-  peaceTurns: number;
   /** Army morale penalties for betraying an ally, per target. */
   betrayals: { target: number; until: number; amount: number }[];
   /** Luxury monopolies held last turn (grievance when another civ breaks one). */
@@ -242,9 +235,9 @@ export interface City {
   last: CityYieldBreakdown;
   /** Religion id -> share of citizens following it (sum <= 1). */
   faiths: Record<string, number>;
-  /** Government family -> influence counter (citizens' preference). */
-  influence: Record<string, number>;
-  /** Family the citizens currently prefer (highest counter). */
+  /** Government family -> share of citizens leaning to it (sum <= 1), spread like religion. */
+  leanings: Record<string, number>;
+  /** Family more than half the citizens lean to, or "" if none. */
   preferred: string;
 }
 
@@ -313,8 +306,6 @@ export interface War {
   /** Per side (index 0 = a, 1 = b): units lost and cities lost. */
   unitsLost: [number, number];
   citiesLost: [number, number];
-  /** Declared by an offensive civ on a civ with a different government family or religion. */
-  ideological: boolean;
 }
 
 export interface FoundedReligion {

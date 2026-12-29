@@ -10,12 +10,12 @@
  */
 import { BUILDINGS } from "./content/buildings";
 import { PROJECTS } from "./content/projects";
-import { govFamily, isAllied } from "./politics";
+import { govFamily, isAllied, leaningShare } from "./politics";
 import { majorityReligion, nationalReligion } from "./religion";
 import { RELIGION_BY_ID } from "./content/politics";
 import { citiesOf, hasTradeAgreement } from "./rules";
 import { addEvent } from "./cityops";
-import type { City, GameState } from "./types";
+import type { City, GameState, Player } from "./types";
 
 export type VictoryKind = "science" | "culture" | "religious" | "domination" | "economic";
 export const VICTORY_KINDS: VictoryKind[] = ["science", "culture", "religious", "domination", "economic"];
@@ -25,7 +25,7 @@ export const VICTORY_INFO: Record<VictoryKind, { name: string; tip: string }> = 
   culture: { name: "Culture", tip: "Win when your visiting tourists in every rival outnumber that rival's own domestic tourists." },
   religious: { name: "Religious", tip: "Win when your religion is the majority in more than half the cities of every living civ." },
   domination: { name: "Domination", tip: "Win by holding more than half of your rivals' original capitals while keeping your own." },
-  economic: { name: "Economic", tip: "Win when your total exports into every rival's market beat that rival's own domestic consumption." },
+  economic: { name: "Economic", tip: "Like tourism: your civilian goods build presence in every civ you meet. Win when your presence in every rival beats its home market." },
 };
 
 /** One row of a victory meter: against one rival, or one step. */
@@ -202,13 +202,17 @@ export function dominationTrack(state: GameState, pid: number): VictoryTrack {
 
 // ---------- Economic ----------
 
-/** Multiplier on export value counted toward market dominance in a rival, with reasons. */
+/** Multiplier on the goods presence one civ builds in another (like tourism), with its reasons. */
 export function exportMultiplier(state: GameState, from: number, to: number): { mult: number; parts: string[] } {
   const eb = state.balance.victory.economic;
   const a = state.players[from];
   const b = state.players[to];
   let mult = 1;
   const parts: string[] = [];
+  if (hasTradeAgreement(state, from, to)) {
+    mult += eb.tradeBonus;
+    parts.push(`trade +${Math.round(eb.tradeBonus * 100)}%`);
+  }
   if (isAllied(state, from, to)) {
     mult += eb.allianceBonus;
     parts.push(`alliance +${Math.round(eb.allianceBonus * 100)}%`);
@@ -218,11 +222,37 @@ export function exportMultiplier(state: GameState, from: number, to: number): { 
     parts.push(`open borders +${Math.round(eb.openBordersBonus * 100)}%`);
   }
   const fam = govFamily(a);
-  if (fam !== "none" && fam === govFamily(b)) {
-    mult += eb.sameFamilyBonus;
-    parts.push(`same government family +${Math.round(eb.sameFamilyBonus * 100)}%`);
+  if (fam !== "none") {
+    const share = leaningShare(state, to, fam);
+    const bonus = share * eb.leaningBonus;
+    if (bonus >= 0.01) {
+      mult += bonus;
+      parts.push(`${Math.round(share * 100)}% of citizens lean to your government +${Math.round(bonus * 100)}%`);
+    }
   }
   return { mult, parts };
+}
+
+/** Goods value a civ makes per turn: quantity × quality. */
+export function goodsPower(p: Player): number {
+  return p.stats.goodsProduced * p.stats.goodsQuality;
+}
+
+/**
+ * Once per world turn, after the market: grow each civ's home market by its production, and send its goods
+ * presence to every met rival, like tourism.
+ */
+export function processGoodsPresence(state: GameState): void {
+  for (const p of state.players) {
+    if (!p.alive) continue;
+    p.domesticTotal += Math.max(0, p.stats.yields.production) * state.balance.victory.economic.homeProductionWeight;
+    const g = goodsPower(p);
+    if (g <= 0) continue;
+    for (const q of state.players) {
+      if (q.id === p.id || !q.alive || !p.met.includes(q.id)) continue;
+      p.exportTotals[q.id] = (p.exportTotals[q.id] ?? 0) + g * exportMultiplier(state, p.id, q.id).mult;
+    }
+  }
 }
 
 export function economicTrack(state: GameState, pid: number): VictoryTrack {
@@ -239,7 +269,7 @@ export function economicTrack(state: GameState, pid: number): VictoryTrack {
     kind: "economic",
     progress: meanOf(lines.map((l) => (l.ok ? 1 : ratio(l.value, l.target)))),
     won: rivals.length > 0 && beaten === rivals.length,
-    summary: `Exports beat home markets in ${beaten} of ${rivals.length} rivals`,
+    summary: `Your goods lead the market in ${beaten} of ${rivals.length} rivals`,
     lines,
   };
 }

@@ -12,7 +12,9 @@ import {
   routeScience,
   runMarket,
 } from "../src/economy";
-import { amenityDemand, diffusionDiscount, researchBaseCost, researchCost } from "../src/rules";
+import { amenityDemand, diffusionDiscount, isPurchasable, makingGoods, researchBaseCost, researchCost } from "../src/rules";
+import { GOODS_PROJECT } from "../src/content/projects";
+import { transferCity } from "../src/cityops";
 import { TECH_BY_ID } from "../src/content/research";
 import { processWorldTurn } from "../src/turn";
 import { city, known, labGame } from "./helpers";
@@ -60,6 +62,30 @@ describe("amenities", () => {
 });
 
 describe("civilian goods", () => {
+  it("are made by the city-center goods project, which always sits last in the queue", () => {
+    const g = labGame();
+    const a = city(g, 0, 8, 8, 4);
+    a.queue = [];
+    expect(applyCommand(g, { type: "setProduction", player: 0, city: a.id, queue: [{ kind: "project", id: GOODS_PROJECT }, { kind: "unit", id: "builder" }] }).ok).toBe(true);
+    expect(a.queue.map((q) => q.id)).toEqual(["builder", GOODS_PROJECT]);
+    expect(makingGoods(a)).toBe(false);
+    a.productionStored = 1e6;
+    processWorldTurn(g);
+    // The builder finished; the city falls back to the goods project on its own.
+    expect(a.queue.map((q) => q.id)).toEqual([GOODS_PROJECT]);
+    expect(makingGoods(a)).toBe(true);
+    expect(isPurchasable({ kind: "project", id: GOODS_PROJECT })).toBe(false);
+  });
+
+  it("a new or captured city starts on the goods project", () => {
+    const g = labGame(2);
+    const a = city(g, 0, 8, 8, 4);
+    expect(a.queue.map((q) => q.id)).toEqual([GOODS_PROJECT]);
+    a.queue = [{ kind: "unit", id: "builder" }];
+    transferCity(g, a, 1, "test");
+    expect(a.queue.map((q) => q.id)).toEqual([GOODS_PROJECT]);
+  });
+
   it("are made only while the city builds nothing, and are pooled empire-wide", () => {
     const g = labGame();
     const a = city(g, 0, 8, 8, 4);

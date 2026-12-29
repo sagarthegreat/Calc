@@ -134,3 +134,30 @@ describe("turn loop, save and load", () => {
     expect(g.turn).toBe(2);
   });
 });
+
+describe("old saves", () => {
+  it("a version 5 save loads: influence counters become citizens' leanings and idle cities get the goods project", () => {
+    const g = createGame({ seed: 3, numPlayers: 2, mapSize: "duel" });
+    for (let t = 0; t < 3; t++) stepTurn(g);
+    const old = JSON.parse(saveGame(g));
+    old.version = 5;
+    for (const c of old.cities) {
+      delete c.leanings;
+      c.influence = { republican: 30, autocratic: 10 };
+      c.queue = [];
+    }
+    for (const p of old.players) {
+      p.philosophy = null;
+      p.tenets = [];
+      p.peaceTurns = 4;
+    }
+    const s = loadGame(JSON.stringify(old));
+    expect(s.version).toBe(6);
+    const c = s.cities[0];
+    expect(c.leanings.republican).toBeCloseTo(0.75);
+    expect(c.preferred).toBe("republican");
+    expect(c.queue.map((q) => q.id)).toEqual(["civilian-goods"]);
+    expect("philosophy" in s.players[0]).toBe(false);
+    stepTurn(s);
+  });
+});

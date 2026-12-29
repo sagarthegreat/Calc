@@ -1,34 +1,26 @@
 /**
- * Politics: philosophy and ideology, citizens' government preference (influence counters), messengers,
- * grievances, government solidarity, restlessness, ideological wars, alliances and policy cards.
+ * Politics: government families spread through citizens the way religions do, plus policy cards,
+ * grievances and alliances.
  *
  * One-line rules (tooltips):
- * - Ideology = your civ's lean, plus your philosophy (founding + tenets), plus your citizens' main religion.
- * - Philosophy and religion pulling the same way raise mood; pulling opposite ways lower it.
- * - Each city keeps an influence counter per government family; citizens prefer the highest one.
- * - Cities that prefer your government family gain loyalty; others lose it (flips still need population 1).
- * - Messengers (bought with influence) add influence for your family in a city; insular civs resist them.
+ * - Every city spreads its owner's government family to itself and cities nearby; happy cities and the capital spread it hardest.
+ * - A city "leans" to a family when more than half its citizens favor it.
+ * - Messengers (bought with influence from culture) convert a share of a city's citizens to your government family.
+ * - A city leaning to a foreign family has unrest and loses loyalty; at 1 population that family's civ can win it over.
+ * - Citizens abroad who lean to your government make your goods count more toward economic victory.
  * - Grievances: rival actions build outrage that lowers mood until you go to war with them, where it becomes morale.
- * - Solidarity: an attacked civ of your government family costs you mood until you join its war (then morale).
- * - Restlessness: offensive civs lose mood in a long peace.
  */
 import { addEvent } from "./cityops";
 import { GOVERNMENTS, type GovFamily } from "./content/governments";
-import { CIV_BY_ID, hasAbility } from "./content/civs";
+import { hasAbility } from "./content/civs";
 import {
-  PHILOSOPHIES,
-  PHILOSOPHY_BY_ID,
   POLICIES,
   POLICY_BY_ID,
   RELIGION_BY_ID,
-  TENETS,
-  TENET_BY_ID,
   slotCounts,
   type PolicyDef,
-  type Push,
   type SlotCounts,
 } from "./content/politics";
-import { CIVIC_BY_ID } from "./content/research";
 import { UNITS } from "./content/units";
 import { distance } from "./hex";
 import { citiesOf, knows, playerEra } from "./rules";
@@ -62,142 +54,17 @@ export const FAMILY_NAMES: Record<GovFamily, string> = {
   theocratic: "Theocratic",
 };
 
-// ---------- Ideology ----------
+// ---------- Ideology (a civ's fixed temperament) ----------
 
-export function philosophyPush(state: GameState, p: Player): Push {
-  const out = { outlook: 0, posture: 0 };
-  const ph = p.philosophy ? PHILOSOPHY_BY_ID[p.philosophy] : undefined;
-  if (ph) {
-    out.outlook += ph.push.outlook;
-    out.posture += ph.push.posture;
-  }
-  const s = state.balance.politics.tenetShift;
-  for (const t of p.tenets) {
-    const d = TENET_BY_ID[t];
-    if (!d) continue;
-    out.outlook += d.dir.outlook * s;
-    out.posture += d.dir.posture * s;
-  }
-  return out;
-}
-
-export function religionPush(state: GameState, p: Player): Push {
-  const id = nationalReligion(state, p.id);
-  const def = id ? RELIGION_BY_ID[id] : undefined;
-  const w = state.balance.politics.religionWeight;
-  return def ? { outlook: def.push.outlook * w, posture: def.push.posture * w } : { outlook: 0, posture: 0 };
-}
-
-export function computeIdeology(state: GameState, p: Player): Ideology {
-  const w = state.balance.politics.leanWeight;
-  const ph = philosophyPush(state, p);
-  const rel = religionPush(state, p);
-  // Before a philosophy is founded the civ's full lean applies.
-  const lw = p.philosophy ? w : 1;
-  return {
-    outlook: clamp(p.lean.outlook * lw + ph.outlook + rel.outlook, -1, 1),
-    posture: clamp(p.lean.posture * lw + ph.posture + rel.posture, -1, 1),
-  };
-}
-
-/** Mood from philosophy and religion agreeing (+) or clashing (−), per axis. */
-export function ideologyHarmony(state: GameState, p: Player): number {
-  if (!p.philosophy) return 0;
-  const id = nationalReligion(state, p.id);
-  if (!id) return 0;
-  const ph = philosophyPush(state, p);
-  const rel = religionPush(state, p);
-  const thr = state.balance.politics.clashThreshold;
-  const m = state.balance.mood;
-  let mood = 0;
-  for (const k of ["outlook", "posture"] as const) {
-    if (Math.abs(ph[k]) < thr || Math.abs(rel[k]) < thr) continue;
-    mood += Math.sign(ph[k]) === Math.sign(rel[k]) ? m.ideologyReinforceBonus / 2 : -m.ideologyClashPenalty / 2;
-  }
-  return mood;
+/** A civ's temperament on the two axes: its traditional lean. It no longer changes during the game. */
+export function computeIdeology(_state: GameState, p: Player): Ideology {
+  return { outlook: clamp(p.lean.outlook, -1, 1), posture: clamp(p.lean.posture, -1, 1) };
 }
 
 export type Stance = "Conqueror" | "Crusader" | "Hermit" | "Missionary";
 export function stance(i: Ideology): Stance {
   if (i.posture >= 0) return i.outlook >= 0 ? "Crusader" : "Conqueror";
   return i.outlook >= 0 ? "Missionary" : "Hermit";
-}
-
-// ---------- Philosophy and tenets ----------
-
-export function philosophyIsDue(state: GameState, p: Player): boolean {
-  return !p.philosophy && Object.keys(p.civics.known).length >= state.balance.politics.philosophyCivicCount;
-}
-
-export function availablePhilosophies(state: GameState): string[] {
-  const taken = new Set(state.players.map((p) => p.philosophy).filter(Boolean));
-  return PHILOSOPHIES.filter((x) => !taken.has(x.id)).map((x) => x.id);
-}
-
-export function foundPhilosophy(state: GameState, p: Player, id: string): string | null {
-  if (p.philosophy) return "already founded";
-  if (!philosophyIsDue(state, p)) return `needs ${state.balance.politics.philosophyCivicCount} civics`;
-  if (!availablePhilosophies(state).includes(id)) return "taken";
-  p.philosophy = id;
-  p.philosophyDue = -1;
-  p.ideology = computeIdeology(state, p);
-  addEvent(state, p.id, "politics", `You founded the philosophy ${PHILOSOPHY_BY_ID[id].name}`);
-  for (const q of state.players) if (q.alive && q.id !== p.id && q.met.includes(p.id)) addEvent(state, q.id, "politics", `${p.name} founded ${PHILOSOPHY_BY_ID[id].name}`);
-  return null;
-}
-
-/** Tenets earned: one per civic era reached after the first. */
-export function tenetsEarned(p: Player): number {
-  if (!p.philosophy) return 0;
-  const eras = new Set<number>();
-  for (const id of Object.keys(p.civics.known)) eras.add(CIVIC_BY_ID[id]?.era ?? 0);
-  eras.delete(0);
-  return eras.size;
-}
-
-export function tenetsOwed(p: Player): number {
-  return Math.max(0, Math.min(TENETS.length, tenetsEarned(p)) - p.tenets.length);
-}
-
-export function adoptTenet(state: GameState, p: Player, id: string): string | null {
-  if (tenetsOwed(p) <= 0) return "no tenet to adopt";
-  if (!TENET_BY_ID[id] || p.tenets.includes(id)) return "not available";
-  p.tenets.push(id);
-  if (tenetsOwed(p) <= 0) p.philosophyDue = -1;
-  p.ideology = computeIdeology(state, p);
-  addEvent(state, p.id, "politics", `Adopted the tenet ${TENET_BY_ID[id].name}`);
-  return null;
-}
-
-/** Pick the option whose push is closest to `want` (used by the AI and when a human lets the timer run out). */
-function closest<T extends { id: string }>(items: T[], push: (x: T) => Push, want: Push): T | undefined {
-  let best: T | undefined;
-  let bestD = Infinity;
-  for (const x of items) {
-    const v = push(x);
-    const d = (v.outlook - want.outlook) ** 2 + (v.posture - want.posture) ** 2;
-    if (d < bestD) {
-      bestD = d;
-      best = x;
-    }
-  }
-  return best;
-}
-
-export function suggestPhilosophy(state: GameState, p: Player): string | null {
-  const left = availablePhilosophies(state).map((id) => PHILOSOPHY_BY_ID[id]);
-  const civ = CIV_BY_ID[p.civId];
-  const want = { outlook: civ.ideology.outlook * 0.5, posture: civ.ideology.posture * 0.5 };
-  return closest(left, (x) => x.push, want)?.id ?? null;
-}
-
-export function suggestTenet(state: GameState, p: Player): string | null {
-  const left = TENETS.filter((t) => !p.tenets.includes(t.id));
-  const civ = CIV_BY_ID[p.civId];
-  // Tenets drift the civ toward its traditional lean.
-  const gap = { outlook: civ.ideology.outlook - p.ideology.outlook, posture: civ.ideology.posture - p.ideology.posture };
-  const n = Math.hypot(gap.outlook, gap.posture) || 1;
-  return closest(left, (x) => x.dir, { outlook: gap.outlook / n, posture: gap.posture / n })?.id ?? null;
 }
 
 // ---------- Policy cards ----------
@@ -305,60 +172,109 @@ export function suggestPolicies(state: GameState, p: Player): string[] {
   return out;
 }
 
-// ---------- Influence counters and government preference ----------
+// ---------- Citizens' leanings (spread like religion) ----------
 
-/** Update every city's influence counters and preferred family. */
-export function processInfluence(state: GameState): void {
-  const b = state.balance.politics;
-  for (const c of state.cities) {
-    const p = state.players[c.owner];
-    for (const k of Object.keys(c.influence)) {
-      c.influence[k] *= 1 - b.influenceDecay;
-      if (c.influence[k] < 0.05) delete c.influence[k];
-    }
-    const add = (fam: string, v: number) => (c.influence[fam] = (c.influence[fam] ?? 0) + v);
-    // Home government, weighted by how happy the city is.
-    const happy = clamp(1 + c.last.amenityBalance * b.homeHappyPerAmenity, b.homeHappyMin, b.homeHappyMax);
-    add(govFamily(p), b.homeInfluence * happy);
-    const ph = p.philosophy ? PHILOSOPHY_BY_ID[p.philosophy] : undefined;
-    if (ph) add(ph.family, b.philosophyInfluence);
-    const rel = majorityReligion(state, c);
-    if (rel) add(RELIGION_BY_ID[rel].family, b.religionInfluence);
-    c.preferred = preferredFamily(state, c);
-  }
+/** Shift a city's citizens toward government family `fam` by `amount` (0..1 of its citizens). */
+export function convertLeaning(city: City, fam: string, amount: number): void {
+  const a = clamp(amount, 0, 1);
+  for (const k of Object.keys(city.leanings)) city.leanings[k] *= 1 - a;
+  city.leanings[fam] = (city.leanings[fam] ?? 0) + a;
+  for (const k of Object.keys(city.leanings)) if (city.leanings[k] < 0.005) delete city.leanings[k];
 }
 
-export function preferredFamily(state: GameState, c: City): string {
-  const home = govFamily(state.players[c.owner]);
-  let best: string = home;
-  let bestV = c.influence[home] ?? 0;
-  for (const [k, v] of Object.entries(c.influence)) {
-    if (v > bestV + 1e-9) {
+/** The government family more than half the city favors, or "" if none has a majority. */
+export function majorityLeaning(state: GameState, c: City): string {
+  let best = "";
+  let bestShare = state.balance.politics.majorityShare;
+  for (const [k, v] of Object.entries(c.leanings)) {
+    if (v > bestShare) {
       best = k;
-      bestV = v;
+      bestShare = v;
     }
   }
   return best;
 }
 
-export function prefersOwnGovernment(state: GameState, c: City): boolean {
-  return c.preferred === govFamily(state.players[c.owner]);
+/** How hard a city spreads its owner's government: happier cities spread more, the capital most. */
+export function leaningStrength(state: GameState, c: City): number {
+  const b = state.balance.politics;
+  const p = state.players[c.owner];
+  const happy = clamp(1 + c.last.amenityBalance * b.homeHappyPerAmenity, b.homeHappyMin, b.homeHappyMax);
+  return b.leaningPerCity * happy * (c.id === p.capitalCityId ? b.capitalLeaning : 1);
 }
 
-/** City amenities from politics: foreign government preference and a foreign majority religion cause unrest. */
+/**
+ * Political pressure step, the same shape as religious pressure: every city whose owner has a government
+ * family presses that family on itself and on cities nearby. Citizens drift a little toward the mix each turn;
+ * foreign families are resisted by insular owners.
+ */
+export function processLeanings(state: GameState): void {
+  const b = state.balance.politics;
+  const sources: { tile: number; fam: string; w: number; city: number }[] = [];
+  for (const c of state.cities) {
+    const fam = govFamily(state.players[c.owner]);
+    if (fam !== "none") sources.push({ tile: c.tile, fam, w: leaningStrength(state, c), city: c.id });
+  }
+  if (!sources.length) return;
+  const updates: [City, Map<string, number>][] = [];
+  for (const c of state.cities) {
+    const home = govFamily(state.players[c.owner]);
+    const resist = influenceResist(state, c);
+    const inflow = new Map<string, number>();
+    for (const s of sources) {
+      let w = s.city === c.id ? b.selfLeaning * s.w : s.w * (1 - distance(state.map, s.tile, c.tile) / (b.leaningRange + 1));
+      if (w <= 0) continue;
+      if (s.fam !== home) w *= resist;
+      inflow.set(s.fam, (inflow.get(s.fam) ?? 0) + w);
+    }
+    if (inflow.size) updates.push([c, inflow]);
+  }
+  for (const [c, inflow] of updates) {
+    let total = 0;
+    for (const v of inflow.values()) total += v;
+    const shift = Math.min(b.maxLeaningShift, (total * b.leaningRate) / Math.sqrt(Math.max(1, c.pop)));
+    for (const k of Object.keys(c.leanings)) c.leanings[k] *= 1 - shift;
+    for (const [fam, v] of inflow) c.leanings[fam] = (c.leanings[fam] ?? 0) + (shift * v) / total;
+    for (const k of Object.keys(c.leanings)) if (c.leanings[k] < 0.005) delete c.leanings[k];
+    c.preferred = majorityLeaning(state, c);
+  }
+}
+
+/** True when the city's citizens lean to a government family other than their owner's. */
+export function leansForeign(state: GameState, c: City): boolean {
+  return !!c.preferred && c.preferred !== govFamily(state.players[c.owner]);
+}
+
+/** Kept for callers that ask the positive question. */
+export function prefersOwnGovernment(state: GameState, c: City): boolean {
+  return !leansForeign(state, c);
+}
+
+/** Share of a civ's citizens (population-weighted) who lean to government family `fam`. */
+export function leaningShare(state: GameState, pid: number, fam: string): number {
+  let total = 0;
+  let v = 0;
+  for (const c of citiesOf(state, pid)) {
+    total += c.pop;
+    v += (c.leanings[fam] ?? 0) * c.pop;
+  }
+  return total > 0 ? v / total : 0;
+}
+
+/** City amenities from politics: citizens leaning to a foreign government, and a foreign majority religion, cause unrest. */
 export function politicsAmenities(state: GameState, c: City): number {
   const p = state.players[c.owner];
   if (hasAbility(p.civId, "kingOfKings")) return 0;
   const b = state.balance.politics;
   let a = 0;
-  if (c.preferred && !prefersOwnGovernment(state, c)) a += b.mismatchAmenity;
+  if (leansForeign(state, c)) a += b.mismatchAmenity;
   const rel = majorityReligion(state, c);
   const nat = nationalReligion(state, p.id);
   if (rel && rel !== nat && rel !== p.religion) a += b.foreignReligionAmenity;
   return a;
 }
 
-/** Foreign-influence resistance of a city: insular owners, policy cards, and the lamas ability. 1 = no resistance. */
+/** Resistance to foreign political ideas: insular owners, policy cards, and the lamas ability. 1 = no resistance. */
 export function influenceResist(state: GameState, c: City): number {
   const b = state.balance.politics;
   const owner = state.players[c.owner];
@@ -388,7 +304,7 @@ export interface SpreadPreview {
   ok: boolean;
   error?: string;
   kind: "messenger" | "preacher";
-  /** Messenger: influence added for `family`. Preacher: share of citizens converted. */
+  /** Share of the city's citizens converted. */
   amount: number;
   family?: string;
   religion?: string;
@@ -435,11 +351,12 @@ export function previewSpread(state: GameState, u: Unit, city: City): SpreadPrev
   const foreign = city.owner !== u.owner;
   if (kind === "messenger") {
     const fam = govFamily(p);
-    let amt = b.messengerInfluence * (1 + policyInfluence(p) + (hasAbility(p.civId, "agora") ? b.agoraInfluenceBonus : 0));
+    let amt = b.messengerSpread * (1 + policyInfluence(p) + (hasAbility(p.civId, "agora") ? b.agoraInfluenceBonus : 0));
     if (foreign) amt *= influenceResist(state, city);
-    const after = { ...city.influence, [fam]: (city.influence[fam] ?? 0) + amt };
-    const tmp = { ...city, influence: after } as City;
-    return { ok: true, kind, amount: amt, family: fam, after: preferredFamily(state, tmp), grievance: foreign ? b.grievance.messenger : 0 };
+    amt = Math.min(1, amt);
+    const tmp = { ...city, leanings: { ...city.leanings } } as City;
+    convertLeaning(tmp, fam, amt);
+    return { ok: true, kind, amount: amt, family: fam, after: majorityLeaning(state, tmp) || "none", grievance: foreign ? b.grievance.messenger : 0 };
   }
   const owner = state.players[city.owner];
   let amt = preacherStrength(state, u);
@@ -456,7 +373,7 @@ export function previewSpread(state: GameState, u: Unit, city: City): SpreadPrev
   };
 }
 
-/** Use one charge: a messenger adds influence for its civ's family; a preacher converts citizens. */
+/** Use one charge: a messenger converts citizens to its civ's government family; a preacher to its religion. */
 export function spread(state: GameState, u: Unit, city: City): string | null {
   const pv = previewSpread(state, u, city);
   if (!pv.ok) return pv.error ?? "cannot spread";
@@ -467,8 +384,8 @@ export function spread(state: GameState, u: Unit, city: City): string | null {
   u.moves = 0;
   if (pv.kind === "messenger") {
     const fam = pv.family!;
-    city.influence[fam] = (city.influence[fam] ?? 0) + pv.amount;
-    city.preferred = preferredFamily(state, city);
+    convertLeaning(city, fam, pv.amount);
+    city.preferred = majorityLeaning(state, city);
     if (city.owner !== p.id) {
       const tier = govTier(p);
       owner.tierSeen[fam] = Math.max(owner.tierSeen[fam] ?? 0, tier);
@@ -527,52 +444,11 @@ function decayGrievances(state: GameState): void {
   }
 }
 
-// ---------- Solidarity and restlessness ----------
-
-export function solidarityCare(state: GameState, p: Player): number {
-  const s = state.balance.politics.solidarity;
-  return s.careMin + (1 - s.careMin) * Math.pow((p.ideology.outlook + 1) / 2, s.careExponent);
-}
-
-/** Wars in which a civ of p's government family is being attacked by someone p is not fighting. */
-export function solidarityCalls(state: GameState, p: Player): { defender: number; aggressor: number; joined: boolean }[] {
-  const fam = govFamily(p);
-  if (fam === "none") return [];
-  const out: { defender: number; aggressor: number; joined: boolean }[] = [];
-  for (const w of state.wars) {
-    const defender = w.aggressor === w.a ? w.b : w.a;
-    if (defender === p.id || w.aggressor === p.id) continue;
-    const d = state.players[defender];
-    if (!d.alive || govFamily(d) !== fam || !p.met.includes(defender)) continue;
-    if (isAllied(state, p.id, w.aggressor)) continue;
-    out.push({ defender, aggressor: w.aggressor, joined: p.atWarWith.includes(w.aggressor) });
-  }
-  return out;
-}
-
-export function solidarityMood(state: GameState, p: Player): number {
-  const s = state.balance.politics.solidarity;
-  const unanswered = solidarityCalls(state, p).filter((x) => !x.joined).length;
-  return penalty(Math.min(s.maxMood, unanswered * s.mood * solidarityCare(state, p)));
-}
-
-export function restlessnessMood(state: GameState, p: Player): number {
-  const r = state.balance.politics.restlessness;
-  if (p.ideology.posture <= r.postureMin) return 0;
-  return penalty(Math.min(r.max, Math.max(0, p.peaceTurns - r.graceTurns) * r.perTurn * p.ideology.posture));
-}
-
 /** Political parts of national mood, for the mood total and its tooltip. */
 export function politicalMood(state: GameState, p: Player): MoodLine[] {
   const out: MoodLine[] = [];
-  const h = ideologyHarmony(state, p);
-  if (h) out.push({ label: h > 0 ? "Philosophy and religion agree" : "Philosophy and religion clash", amount: h });
   const g = grievanceMood(state, p);
   if (g) out.push({ label: "Grievances against rivals", amount: g });
-  const s = solidarityMood(state, p);
-  if (s) out.push({ label: "Allies in our government family under attack", amount: s });
-  const r = restlessnessMood(state, p);
-  if (r) out.push({ label: "Restless in a long peace", amount: r });
   const pm = policyMood(p);
   if (pm) out.push({ label: "Policy cards", amount: pm });
   return out;
@@ -580,20 +456,15 @@ export function politicalMood(state: GameState, p: Player): MoodLine[] {
 
 // ---------- Morale from politics ----------
 
-/** Morale modifiers for p's armies fighting `enemy`: ideological war, grievances, solidarity, shared enemies, betrayal. */
+/** Morale modifiers for p's armies fighting `enemy`: grievances, shared enemies, betrayal. */
 export function politicalMorale(state: GameState, pid: number, enemy: number): MoodLine[] {
   const b = state.balance.politics;
   const p = state.players[pid];
   const out: MoodLine[] = [];
   if (enemy < 0 || enemy === pid) return out;
-  const war = state.wars.find((w) => (w.a === pid && w.b === enemy) || (w.a === enemy && w.b === pid));
-  if (war?.ideological && war.aggressor === pid) out.push({ label: "Ideological war", amount: b.ideologicalWarMorale });
   const g = p.grievances[enemy] ?? 0;
   if (g > 0) out.push({ label: "Grievances", amount: Math.min(b.grievance.maxMorale, g * b.grievance.moralePerPoint) });
   const usa = hasAbility(p.civId, "arsenal") ? 2 : 1;
-  if (solidarityCalls(state, p).some((x) => x.joined && x.aggressor === enemy)) {
-    out.push({ label: "Defending our government family", amount: b.solidarity.morale * solidarityCare(state, p) * usa });
-  }
   if (allyIds(state, pid).some((a) => state.players[a].atWarWith.includes(enemy))) {
     out.push({ label: "Fighting beside an ally", amount: b.alliance.sharedEnemyMorale * usa });
   }
@@ -603,17 +474,6 @@ export function politicalMorale(state: GameState, pid: number, enemy: number): M
 
 export function politicalMoraleTotal(state: GameState, pid: number, enemy: number): number {
   return politicalMorale(state, pid, enemy).reduce((s, x) => s + x.amount, 0);
-}
-
-/** An offensive civ attacking a civ with a different government family or religion fights an ideological war. */
-export function isIdeologicalWar(state: GameState, from: number, to: number): boolean {
-  const a = state.players[from];
-  const b = state.players[to];
-  if (a.ideology.posture < state.balance.combat.morale.offensiveThreshold) return false;
-  if (govFamily(a) !== govFamily(b)) return true;
-  const ra = nationalReligion(state, from);
-  const rb = nationalReligion(state, to);
-  return !!ra && !!rb && ra !== rb;
 }
 
 // ---------- Alliances ----------
@@ -669,39 +529,13 @@ export function betrayalOnWar(state: GameState, from: number, to: number): void 
 
 // ---------- Turn processing ----------
 
-/** Political step of the world turn: religion pressure, influence counters, ideology, grievances, restlessness. */
+/** Political step of the world turn: religious and political pressure, grievances. */
 export function processPolitics(state: GameState): void {
   processReligion(state, (pid) => policyConversionResist(state.players[pid]));
-  processInfluence(state);
+  processLeanings(state);
   decayGrievances(state);
   for (const p of state.players) {
     if (!p.alive) continue;
-    p.peaceTurns = p.atWarWith.length ? 0 : p.peaceTurns + 1;
     p.betrayals = p.betrayals.filter((x) => x.until >= state.turn);
-    // Philosophy and tenets: humans get a turn to choose, then the engine picks for them.
-    const owed = philosophyIsDue(state, p) || tenetsOwed(p) > 0;
-    if (owed) {
-      if (p.philosophyDue < 0) {
-        p.philosophyDue = state.turn;
-        if (p.isHuman) addEvent(state, p.id, "politics", philosophyIsDue(state, p) ? "Found your philosophy (Politics panel)" : "Adopt a new tenet (Politics panel)");
-      }
-      if (!p.isHuman || state.turn > p.philosophyDue) autoPhilosophy(state, p);
-    }
-    p.ideology = computeIdeology(state, p);
   }
-}
-
-/** Choose the philosophy and owed tenets for a player (AI, or a human who let the turn pass). */
-export function autoPhilosophy(state: GameState, p: Player): void {
-  if (philosophyIsDue(state, p)) {
-    const id = suggestPhilosophy(state, p);
-    if (id) foundPhilosophy(state, p, id);
-  }
-  let guard = 8;
-  while (tenetsOwed(p) > 0 && guard-- > 0) {
-    const t = suggestTenet(state, p);
-    if (!t) break;
-    adoptTenet(state, p, t);
-  }
-  p.philosophyDue = -1;
 }

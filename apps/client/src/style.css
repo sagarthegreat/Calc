@@ -282,3 +282,10 @@ details.cap table { font-size: 14px; }
 .capbox p { margin: 3px 0; }
 .capbox.full { border-left: 3px solid var(--bad); }
 #selection:has(.preview.combat) { max-height: 70%; }
+
+/* Labeled progress rows (market presence, government abroad). */
+.bar-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 5px 0; font-size: 13px; }
+.bar-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-row .track { display: block; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden; }
+.bar-row .track > span { display: block; height: 100%; border-radius: 4px; }
+.opt-main b .tag { display: inline-block; vertical-align: 2px; margin-left: 6px; }

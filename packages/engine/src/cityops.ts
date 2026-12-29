@@ -1,12 +1,12 @@
 import { checkElimination } from "./combat";
 import { BUILDINGS, DISTRICTS } from "./content/buildings";
 import { CIV_BY_ID } from "./content/civs";
-import { PROJECT_BY_ID } from "./content/projects";
+import { GOODS_PROJECT, PROJECT_BY_ID } from "./content/projects";
 import { RESOURCES } from "./content/terrain";
 import { UNITS } from "./content/units";
 import { neighbors } from "./hex";
 import { isLand } from "./mapgen";
-import { cityTiles, districtSite, radius, tileYields } from "./rules";
+import { cityTiles, districtSite, normalizeQueue, radius, tileYields } from "./rules";
 import type { BuildItem, City, GameState } from "./types";
 import { reveal } from "./visibility";
 import { createUnit } from "./units";
@@ -61,7 +61,7 @@ export function foundCity(state: GameState, pid: number, tile: number): City {
     pop: 1,
     food: 0,
     productionStored: 0,
-    queue: [],
+    queue: [{ kind: "project", id: GOODS_PROJECT }],
     buildings: [],
     districts: {},
     borderProgress: 0,
@@ -78,7 +78,7 @@ export function foundCity(state: GameState, pid: number, tile: number): City {
     workedTiles: [],
     last: emptyBreakdown(),
     faiths: {},
-    influence: {},
+    leanings: {},
     preferred: "",
   };
   if (p.capitalCityId < 0) {
@@ -185,6 +185,7 @@ export function transferCity(state: GameState, city: City, newOwner: number, rea
   city.owner = newOwner;
   city.loyalty = state.balance.loyalty.max / 2;
   city.queue = [];
+  normalizeQueue(city);
   city.productionStored = 0;
   city.migrationPoints = 0;
   city.declinePoints = 0;

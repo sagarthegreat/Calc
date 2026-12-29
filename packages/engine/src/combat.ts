@@ -8,7 +8,7 @@
  * - Flanking: every other army of yours next to the target adds a flanking bonus, more for cavalry.
  * - Encirclement: an army with enemies or impassable ground on every side loses morale each turn and surrenders at 0.
  */
-import { betrayalOnWar, isIdeologicalWar, policyMaintenance, policyMorale, politicalMorale, type MoodLine } from "./politics";
+import { betrayalOnWar, policyMaintenance, policyMorale, politicalMorale, type MoodLine } from "./politics";
 import { BUILDINGS } from "./content/buildings";
 import { hasAbility } from "./content/civs";
 import { UNITS, isAir, unitDomain, type UnitClass } from "./content/units";
@@ -43,8 +43,7 @@ export function declareWar(state: GameState, from: number, to: number): void {
   betrayalOnWar(state, from, to);
   a.atWarWith.push(to);
   b.atWarWith.push(from);
-  const ideological = isIdeologicalWar(state, from, to);
-  state.wars.push({ a: from, b: to, aggressor: from, since: state.turn, unitsLost: [0, 0], citiesLost: [0, 0], ideological });
+  state.wars.push({ a: from, b: to, aggressor: from, since: state.turn, unitsLost: [0, 0], citiesLost: [0, 0] });
   state.allianceProposals = state.allianceProposals.filter((x) => !((x.from === from && x.to === to) || (x.from === to && x.to === from)));
   // Trade with the enemy stops and borders close.
   state.trade = state.trade.filter((t) => !((t.a === from && t.b === to) || (t.a === to && t.b === from)));
@@ -52,7 +51,7 @@ export function declareWar(state: GameState, from: number, to: number): void {
   a.openBordersTo = a.openBordersTo.filter((x) => x !== to);
   b.openBordersTo = b.openBordersTo.filter((x) => x !== from);
   a.stats.warsDeclared++;
-  addEvent(state, from, "war", `You declared war on ${b.name}${ideological ? " (an ideological war: +morale)" : ""}`);
+  addEvent(state, from, "war", `You declared war on ${b.name}`);
   addEvent(state, to, "war", `${a.name} declared war on you`);
   for (const p of state.players) if (p.alive && p.id !== from && p.id !== to && p.met.includes(from)) addEvent(state, p.id, "war", `${a.name} declared war on ${b.name}`);
 }
@@ -369,7 +368,7 @@ export interface Strength {
   morale: number;
   moraleMult: number;
   total: number;
-  /** Political morale modifiers included in `morale` (ideological war, grievances, solidarity, allies, betrayal). */
+  /** Political morale modifiers included in `morale` (grievances, allies, betrayal). */
   moraleMods?: MoodLine[];
 }
 

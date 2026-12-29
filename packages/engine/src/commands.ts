@@ -19,6 +19,7 @@ import {
   nextResearchStep,
   researchPath,
   startResearch,
+  normalizeQueue,
 } from "./rules";
 import type { BuildItem, GameState, PeaceProposal } from "./types";
 import { advanceUnit, canEnter, createUnit, mergeArmies, removeUnit } from "./units";
@@ -40,15 +41,13 @@ import { addEvent } from "./cityops";
 import { isInfluenceUnit } from "./content/units";
 import {
   addGrievance,
-  adoptTenet,
   breakAlliance,
   formAlliance,
-  foundPhilosophy,
   govFamily,
   influenceTargetError,
   isAllied,
   messengerCost,
-  preferredFamily,
+  majorityLeaning,
   setPolicies,
   spread,
   trimPolicies,
@@ -83,8 +82,6 @@ export type Command =
   | { type: "splitArmy"; player: number; unit: number; member: number }
   | { type: "upgradeArmy"; player: number; unit: number }
   | { type: "promote"; player: number; unit: number; promotion: string }
-  | { type: "foundPhilosophy"; player: number; philosophy: string }
-  | { type: "adoptTenet"; player: number; tenet: string }
   | { type: "foundReligion"; player: number; religion: string; follower: string; founder: string }
   | { type: "setPolicies"; player: number; policies: string[] }
   | { type: "buyInfluenceUnit"; player: number; city: number; unit: "messenger" | "preacher" }
@@ -162,7 +159,8 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       const city = state.cities.find((c) => c.id === cmd.city);
       if (!city || city.owner !== p.id) return fail("no such city");
       for (const item of cmd.queue) if (!canBuild(state, city, item)) return fail(`cannot build ${item.id}`);
-      city.queue = cmd.queue.slice(0, 8);
+      city.queue = cmd.queue.slice(0, 9);
+      normalizeQueue(city);
       return OK;
     }
     case "purchase": {
@@ -177,6 +175,7 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       if (cmd.currency === "gold") p.gold -= cost;
       else p.faith -= cost;
       if (city.queue[0]?.kind === cmd.item.kind && city.queue[0]?.id === cmd.item.id) city.queue.shift();
+      normalizeQueue(city);
       // Purchases complete immediately.
       completeItem(state, city, cmd.item);
       return OK;
@@ -377,14 +376,6 @@ export function applyCommand(state: GameState, cmd: Command): CommandResult {
       u.army.promotions.push(cmd.promotion);
       return OK;
     }
-    case "foundPhilosophy": {
-      const err = foundPhilosophy(state, p, cmd.philosophy);
-      return err ? fail(err) : OK;
-    }
-    case "adoptTenet": {
-      const err = adoptTenet(state, p, cmd.tenet);
-      return err ? fail(err) : OK;
-    }
     case "foundReligion": {
       const err = foundReligion(state, p, cmd.religion, cmd.follower, cmd.founder);
       return err ? fail(err) : OK;
@@ -494,11 +485,11 @@ export function shiftSupport(state: GameState, pid: number, from: string, to: st
   const share = from === "none" ? 1 : state.balance.politics.familySwitchSupportShift;
   for (const c of state.cities) {
     if (c.owner !== pid) continue;
-    const v = (c.influence[from] ?? 0) * share;
+    const v = (c.leanings[from] ?? 0) * share;
     if (v <= 0) continue;
-    c.influence[from] -= v;
-    c.influence[to] = (c.influence[to] ?? 0) + v;
-    c.preferred = preferredFamily(state, c);
+    c.leanings[from] -= v;
+    c.leanings[to] = (c.leanings[to] ?? 0) + v;
+    c.preferred = majorityLeaning(state, c);
   }
 }
 

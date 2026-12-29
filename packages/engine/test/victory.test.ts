@@ -14,6 +14,7 @@ import {
   dominationTrack,
   economicTrack,
   exportMultiplier,
+  processGoodsPresence,
   processTourism,
   religiousTrack,
   scienceTrack,
@@ -227,8 +228,8 @@ describe("domination victory", () => {
   });
 });
 
-describe("economic victory: market dominance", () => {
-  it("exports into every rival must beat its domestic total and the per-turn floor", () => {
+describe("economic victory: goods presence, like tourism", () => {
+  it("presence in every rival must beat its home market × threshold and the per-turn floor", () => {
     const g = labGame(3);
     city(g, 0, 5, 5, 4);
     city(g, 1, 25, 15, 4);
@@ -237,7 +238,7 @@ describe("economic victory: market dominance", () => {
     g.turn = 100;
     const floor = eb.minExport + eb.minExportPerTurn * g.turn;
     g.players[1].domesticTotal = 10; // tiny market: the floor applies
-    g.players[2].domesticTotal = floor * 3;
+    g.players[2].domesticTotal = (floor * 3) / eb.threshold;
     g.players[0].exportTotals = { 1: floor - 1, 2: floor * 4 };
     let t = economicTrack(g, 0);
     expect(t.lines.find((l) => l.pid === 1)!.ok).toBe(false);
@@ -247,7 +248,7 @@ describe("economic victory: market dominance", () => {
     expect(t.won).toBe(true);
   });
 
-  it("alliances, open borders and a shared government family speed up exports", () => {
+  it("trade, alliances and open borders speed up presence", () => {
     const g = labGame(2);
     const eb = g.balance.victory.economic;
     g.players[0].government = "chiefdom";
@@ -256,6 +257,34 @@ describe("economic victory: market dominance", () => {
     g.players[1].openBordersTo.push(0);
     g.alliances.push({ a: 0, b: 1, since: 1 });
     expect(exportMultiplier(g, 0, 1).mult).toBeCloseTo(1 + eb.allianceBonus + eb.openBordersBonus);
+    g.trade.push({ a: 0, b: 1, sinceTurn: 1 });
+    expect(exportMultiplier(g, 0, 1).mult).toBeCloseTo(1 + eb.allianceBonus + eb.openBordersBonus + eb.tradeBonus);
+  });
+
+  it("rival citizens who lean to your government make your goods count more there", () => {
+    const g = labGame(2);
+    const eb = g.balance.victory.economic;
+    const c = city(g, 1, 25, 15, 4);
+    g.players[0].government = "classical-republic";
+    g.players[1].government = "despotism";
+    expect(exportMultiplier(g, 0, 1).mult).toBe(1);
+    c.leanings = { republican: 0.6, autocratic: 0.4 };
+    expect(exportMultiplier(g, 0, 1).mult).toBeCloseTo(1 + 0.6 * eb.leaningBonus);
+  });
+
+  it("each turn a civ's goods (quantity × quality) build presence in every met rival; its production grows its home market", () => {
+    const g = labGame(3);
+    const [a, b, c] = g.players;
+    a.met = [1];
+    a.stats.goodsProduced = 10;
+    a.stats.goodsQuality = 2;
+    a.stats.yields.production = 15;
+    processGoodsPresence(g);
+    expect(a.domesticTotal).toBe(15 * g.balance.victory.economic.homeProductionWeight);
+    expect(a.exportTotals[1]).toBeCloseTo(20 * exportMultiplier(g, 0, 1).mult);
+    expect(a.exportTotals[2] ?? 0).toBe(0); // not met
+    void b;
+    void c;
   });
 
   it("the AI embargoes a partner that is about to win economically against it", () => {
@@ -264,7 +293,7 @@ describe("economic victory: market dominance", () => {
     city(g, 1, 25, 15, 4);
     g.turn = 200;
     g.players[0].domesticTotal = 5000;
-    g.players[1].exportTotals = { 0: 4500 };
+    g.players[1].exportTotals = { 0: 5000 * g.balance.victory.economic.threshold * 0.95 };
     expect(marketThreat(g, g.players[0], 1)).toBe(true);
     g.players[1].exportTotals = { 0: 1000 };
     expect(marketThreat(g, g.players[0], 1)).toBe(false);

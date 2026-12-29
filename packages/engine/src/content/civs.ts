@@ -6,7 +6,7 @@ export interface CivDef {
   uniqueUnit: string;
   uniqueBuilding: string;
   color: number;
-  /** Starting ideology lean, before a philosophy is founded. */
+  /** Ideology lean: outlook (insular to extroverted) and posture (defensive to offensive). */
   ideology: { outlook: number; posture: number };
   cities: string[];
 }
@@ -28,7 +28,7 @@ export const CIVS: CivDef[] = [
   C({ id: "tibet", name: "Tibet", leans: "Religious", ability: { key: "lamas", name: "Lamas and Kings", text: "Cities following your religion resist foreign government influence." }, uniqueUnit: "Lamellar Cavalry", uniqueBuilding: "Gompa", color: 0x922b21, ideology: { outlook: -0.2, posture: -0.2 }, cities: ["Lhasa", "Shigatse", "Gyantse", "Tsetang", "Chamdo", "Nyingchi", "Ngari", "Sakya", "Yarlung", "Purang"] }),
   C({ id: "korea", name: "Korea", leans: "Science trader", ability: { key: "silkScholars", name: "Silk and Scholars", text: "+25% science from trade routes; partners get +5% diffusion from you." }, uniqueUnit: "Panokseon", uniqueBuilding: "Hyanggyo", color: 0x5dade2, ideology: { outlook: 0.3, posture: -0.4 }, cities: ["Hanseong", "Gaegyeong", "Gyeongju", "Pyongyang", "Jeonju", "Busan", "Gwangju", "Daegu", "Suwon", "Andong"] }),
   C({ id: "rome", name: "Rome", leans: "Magnet state", ability: { key: "allRoads", name: "All Roads", text: "Roads extend migration range (+3 tiles)." }, uniqueUnit: "Auxilia", uniqueBuilding: "Insula", color: 0xa93226, ideology: { outlook: 0.3, posture: 0.4 }, cities: ["Rome", "Ostia", "Capua", "Ravenna", "Mediolanum", "Neapolis", "Aquileia", "Brundisium", "Tarentum", "Arretium"] }),
-  C({ id: "usa", name: "United States", leans: "Bloc leader", ability: { key: "arsenal", name: "Arsenal of Democracy", text: "Double morale from government solidarity and shared enemies." }, uniqueUnit: "Continental Regular", uniqueBuilding: "Land-Grant College", color: 0x1f3a93, ideology: { outlook: 0.6, posture: -0.1 }, cities: ["Philadelphia", "Boston", "New York", "Baltimore", "Charleston", "Richmond", "Albany", "Providence", "Hartford", "Savannah"] }),
+  C({ id: "usa", name: "United States", leans: "Bloc leader", ability: { key: "arsenal", name: "Arsenal of Democracy", text: "Double morale when fighting beside an ally." }, uniqueUnit: "Continental Regular", uniqueBuilding: "Land-Grant College", color: 0x1f3a93, ideology: { outlook: 0.6, posture: -0.1 }, cities: ["Philadelphia", "Boston", "New York", "Baltimore", "Charleston", "Richmond", "Albany", "Providence", "Hartford", "Savannah"] }),
 ];
 
 export const CIV_BY_ID: Record<string, CivDef> = Object.fromEntries(CIVS.map((c) => [c.id, c]));

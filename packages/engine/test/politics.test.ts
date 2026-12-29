@@ -7,23 +7,18 @@ import { createGame, stepTurn } from "../src/game";
 import { neighbors } from "../src/hex";
 import {
   computeIdeology,
-  foundPhilosophy,
   grievanceMood,
-  ideologyHarmony,
   influenceResist,
   isAllied,
   messengerRange,
-  philosophyIsDue,
   policiesFit,
   policyLoyalty,
   politicalMorale,
   politicsAmenities,
   previewSpread,
-  processInfluence,
-  restlessnessMood,
-  solidarityMood,
+  leaningStrength,
+  processLeanings,
   stance,
-  tenetsOwed,
 } from "../src/politics";
 import { cannotFoundReligion, founderIncome, majorityReligion, maxReligions, processReligion, religionCityYields } from "../src/religion";
 import { governmentBonus, researchCost } from "../src/rules";
@@ -48,61 +43,7 @@ function setGov(p: Player, id: string): void {
   p.government = id;
 }
 
-describe("philosophy and ideology", () => {
-  it("every civ founds its own philosophy after its second civic, and no two civs share one", () => {
-    const g = labGame(2);
-    const [a, b] = g.players;
-    expect(philosophyIsDue(g, a)).toBe(false);
-    civics(a, ["customary-law", "craft-traditions"]);
-    civics(b, ["customary-law", "craft-traditions"]);
-    expect(philosophyIsDue(g, a)).toBe(true);
-    expect(foundPhilosophy(g, a, "iron-mandate")).toBeNull();
-    expect(foundPhilosophy(g, b, "iron-mandate")).toBe("taken");
-    expect(foundPhilosophy(g, a, "open-road")).toBe("already founded");
-  });
-
-  it("ideology = lean × weight + philosophy push (+ religion push)", () => {
-    const g = labGame(2);
-    const p = g.players[0];
-    p.lean = { outlook: 0.4, posture: 0.2 };
-    civics(p, ["customary-law", "craft-traditions"]);
-    foundPhilosophy(g, p, "iron-mandate"); // -0.3, +0.4
-    const w = g.balance.politics.leanWeight;
-    const i = computeIdeology(g, p);
-    expect(i.outlook).toBeCloseTo(0.4 * w - 0.3);
-    expect(i.posture).toBeCloseTo(0.2 * w + 0.4);
-  });
-
-  it("new tenets come with new civic eras and move the stats less than the founding", () => {
-    const g = labGame(2);
-    const p = g.players[0];
-    p.lean = { outlook: 0, posture: 0 };
-    civics(p, ["customary-law", "craft-traditions"]);
-    foundPhilosophy(g, p, "open-road");
-    expect(tenetsOwed(p)).toBe(0);
-    civics(p, ["statecraft"]); // Iron Age civic
-    expect(tenetsOwed(p)).toBe(1);
-    const before = computeIdeology(g, p).posture;
-    expect(applyCommand(g, { type: "adoptTenet", player: 0, tenet: "valor" }).ok).toBe(true);
-    const shift = computeIdeology(g, p).posture - before;
-    expect(shift).toBeCloseTo(g.balance.politics.tenetShift);
-    expect(shift).toBeLessThan(0.4);
-    expect(tenetsOwed(p)).toBe(0);
-  });
-
-  it("philosophy and religion pulling the same way raise mood; opposite ways lower it", () => {
-    const g = labGame(2);
-    const p = g.players[0];
-    const c = city(g, 0, 10, 10, 4);
-    civics(p, ["customary-law", "craft-traditions"]);
-    foundPhilosophy(g, p, "lantern"); // +0.35 outlook, +0.15 posture
-    religion(g, p, c, "way-of-light"); // +0.35, +0.1 → outlook agrees, posture below threshold
-    expect(ideologyHarmony(g, p)).toBeGreaterThan(0);
-    c.faiths = { "silent-path": 1 }; // -0.35, -0.2 → outlook clashes
-    g.religions.push({ id: "silent-path", founder: 1, holyCity: -1, beliefs: [], turn: 1 });
-    expect(ideologyHarmony(g, p)).toBeLessThan(0);
-  });
-
+describe("ideology", () => {
   it("outlook × posture gives the four stances", () => {
     expect(stance({ outlook: -0.5, posture: 0.5 })).toBe("Conqueror");
     expect(stance({ outlook: 0.5, posture: 0.5 })).toBe("Crusader");
@@ -110,19 +51,10 @@ describe("philosophy and ideology", () => {
     expect(stance({ outlook: 0.5, posture: -0.5 })).toBe("Missionary");
   });
 
-  it("a human who does not choose gets a philosophy picked after one turn", () => {
+  it("a civ's ideology is its fixed temperament", () => {
     const g = labGame(2);
     const p = g.players[0];
-    p.isHuman = true;
-    g.settings.humans = [0];
-    city(g, 0, 10, 10, 3);
-    city(g, 1, 30, 10, 3);
-    civics(p, ["customary-law", "craft-traditions"]);
-    p.endedTurn = true;
-    stepTurn(g);
-    expect(p.philosophy).toBeNull();
-    stepTurn(g);
-    expect(p.philosophy).not.toBeNull();
+    expect(computeIdeology(g, p)).toEqual({ outlook: p.lean.outlook, posture: p.lean.posture });
   });
 });
 
@@ -200,22 +132,45 @@ describe("government preference and messengers", () => {
     return { g, a, b, home, target };
   }
 
-  it("citizens prefer their own government family when nothing else pulls", () => {
-    const { g, target } = setup();
-    for (let k = 0; k < 5; k++) processInfluence(g);
+  it("every city spreads its owner's government to itself and its neighbors, like religious pressure", () => {
+    const { g, home, target } = setup();
+    for (let k = 0; k < 40; k++) processLeanings(g);
     expect(target.preferred).toBe("autocratic");
+    expect(home.preferred).toBe("republican");
+    // The neighbor 6 tiles away picks up some of the other civ's government.
+    expect(target.leanings["republican"] ?? 0).toBeGreaterThan(0.05);
+    const shares = Object.values(target.leanings).reduce((s, v) => s + v, 0);
+    expect(shares).toBeLessThanOrEqual(1 + 1e-9);
+  });
+
+  it("happy cities and the capital spread their government harder", () => {
+    const { g, home } = setup();
+    const base = leaningStrength(g, home);
+    home.last.amenityBalance = 3;
+    expect(leaningStrength(g, home)).toBeGreaterThan(base);
+    g.players[0].capitalCityId = -1;
+    const notCapital = leaningStrength(g, home);
+    g.players[0].capitalCityId = home.id;
+    expect(leaningStrength(g, home)).toBeCloseTo(notCapital * g.balance.politics.capitalLeaning);
+  });
+
+  it("a Chiefdom spreads no government", () => {
+    const { g, a, home } = setup();
+    setGov(a, "chiefdom");
+    for (let k = 0; k < 10; k++) processLeanings(g);
+    expect(home.leanings["none"] ?? 0).toBe(0);
   });
 
   it("messengers are bought with influence and shift citizens toward the sender's family", () => {
     const { g, a, home, target } = setup();
-    for (let k = 0; k < 20; k++) processInfluence(g);
+    for (let k = 0; k < 20; k++) processLeanings(g);
     a.influence = 500;
     expect(applyCommand(g, { type: "buyInfluenceUnit", player: 0, city: home.id, unit: "messenger" }).ok).toBe(true);
     const u = g.units.find((x) => x.type === "messenger")!;
     u.tile = neighbors(g.map, target.tile)[0];
-    const before = target.influence["republican"] ?? 0;
+    const before = target.leanings["republican"] ?? 0;
     expect(applyCommand(g, { type: "spread", player: 0, unit: u.id, city: target.id }).ok).toBe(true);
-    expect(target.influence["republican"]).toBeGreaterThan(before + 10);
+    expect(target.leanings["republican"]).toBeGreaterThan(before + 0.1);
     expect(g.players[1].grievances[0]).toBe(g.balance.politics.grievance.messenger);
   });
 
@@ -242,7 +197,7 @@ describe("government preference and messengers", () => {
 
   it("a city that prefers a foreign government loses loyalty and an amenity, but only flips at population 1", () => {
     const { g, target } = setup();
-    target.influence = { republican: 500, autocratic: 1 };
+    target.leanings = { republican: 0.8, autocratic: 0.2 };
     target.preferred = "republican";
     expect(politicsAmenities(g, target)).toBe(g.balance.politics.mismatchAmenity);
     target.loyalty = 60;
@@ -281,7 +236,7 @@ describe("government preference and messengers", () => {
   });
 });
 
-describe("grievances, solidarity and restlessness", () => {
+describe("grievances", () => {
   it("cancelling trade is an embargo: outrage lowers mood until war turns it into morale", () => {
     const g = labGame(2);
     city(g, 0, 10, 10, 3);
@@ -305,49 +260,6 @@ describe("grievances, solidarity and restlessness", () => {
     expect(g.players[0].grievances[1] ?? 0).toBeLessThan(10);
   });
 
-  it("an attacked civ of your family costs mood, more for extroverted civs; joining gives morale", () => {
-    const g = labGame(3);
-    for (const p of g.players) setGov(p, "classical-republic");
-    setGov(g.players[2], "despotism");
-    declareWar(g, 2, 1); // autocrat attacks a republic
-    const p = g.players[0];
-    p.ideology.outlook = 0.9;
-    const extro = solidarityMood(g, p);
-    p.ideology.outlook = -0.9;
-    const insular = solidarityMood(g, p);
-    expect(extro).toBeLessThan(insular);
-    expect(insular).toBeLessThanOrEqual(0);
-    declareWar(g, 0, 2);
-    expect(solidarityMood(g, p)).toBe(0);
-    expect(politicalMorale(g, 0, 2).some((x) => x.label === "Defending our government family")).toBe(true);
-  });
-
-  it("United States: double morale from solidarity", () => {
-    const g = labGame(3);
-    for (const p of g.players) setGov(p, "classical-republic");
-    setGov(g.players[2], "despotism");
-    declareWar(g, 2, 1);
-    declareWar(g, 0, 2);
-    const amt = () => politicalMorale(g, 0, 2).find((x) => x.label === "Defending our government family")!.amount;
-    g.players[0].civId = "phoenicia";
-    const base = amt();
-    g.players[0].civId = "usa";
-    expect(amt()).toBeCloseTo(base * 2);
-  });
-
-  it("offensive civs grow restless in a long peace; defensive civs do not", () => {
-    const g = labGame(2);
-    const p = g.players[0];
-    p.peaceTurns = 100;
-    p.ideology.posture = 0.8;
-    expect(restlessnessMood(g, p)).toBeLessThan(0);
-    p.ideology.posture = -0.5;
-    expect(restlessnessMood(g, p)).toBe(0);
-    p.ideology.posture = 0.8;
-    p.peaceTurns = 5;
-    expect(restlessnessMood(g, p)).toBe(0);
-  });
-
   it("political mood is part of national mood", () => {
     const g = labGame(2);
     const p = g.players[0];
@@ -357,18 +269,7 @@ describe("grievances, solidarity and restlessness", () => {
   });
 });
 
-describe("ideological wars and alliances", () => {
-  it("an offensive civ attacking a different government family fights an ideological war with a morale bonus", () => {
-    const g = labGame(2);
-    setGov(g.players[0], "despotism");
-    setGov(g.players[1], "classical-republic");
-    g.players[0].ideology.posture = 0.8;
-    declareWar(g, 0, 1);
-    expect(g.wars[0].ideological).toBe(true);
-    expect(politicalMorale(g, 0, 1).some((x) => x.label === "Ideological war")).toBe(true);
-    expect(politicalMorale(g, 1, 0).some((x) => x.label === "Ideological war")).toBe(false);
-  });
-
+describe("alliances", () => {
   it("allies get open borders, shared vision, better goods prices and morale against a shared enemy", () => {
     const g = labGame(3);
     const c1 = city(g, 1, 20, 10, 3);
@@ -449,31 +350,27 @@ describe("policy cards", () => {
 });
 
 describe("politics in a full game", () => {
-  it("AI civs found philosophies and use the political systems over a long game", () => {
+  it("AI civs adopt governments whose ideas spread into their cities over a long game", () => {
     const full = createGame({ seed: 5, numPlayers: 4, mapSize: "small" });
     for (let t = 0; t < 160; t++) stepTurn(full);
     const alive = full.players.filter((p) => p.alive);
-    expect(alive.every((p) => p.philosophy)).toBe(true);
-    expect(new Set(alive.map((p) => p.philosophy)).size).toBe(alive.length);
     expect(alive.some((p) => p.policies.length > 0)).toBe(true);
-    expect(full.cities.every((c) => c.preferred !== "")).toBe(true);
+    expect(full.cities.filter((c) => c.preferred !== "").length).toBeGreaterThan(full.cities.length / 2);
   });
 });
 
 describe("government change and citizens' support", () => {
-  it("leaving Chiefdom moves all support to the new family; later family switches move half", () => {
+  it("a family switch moves half of the citizens leaning to the old family over to the new one", () => {
     const g = labGame(2);
     const p = g.players[0];
     const c = city(g, 0, 10, 10, 4);
-    for (let k = 0; k < 20; k++) processInfluence(g);
-    expect(c.preferred).toBe("none");
     p.civics.known["statecraft"] = true;
     applyCommand(g, { type: "setGovernment", player: 0, government: "despotism" });
+    for (let k = 0; k < 40; k++) processLeanings(g);
     expect(c.preferred).toBe("autocratic");
-    expect(c.influence["none"] ?? 0).toBe(0);
-    const before = c.influence["autocratic"];
+    const before = c.leanings["autocratic"];
     applyCommand(g, { type: "setGovernment", player: 0, government: "classical-republic" });
-    expect(c.influence["autocratic"]).toBeCloseTo(before / 2);
-    expect(c.influence["republican"]).toBeCloseTo(before / 2);
+    expect(c.leanings["autocratic"]).toBeCloseTo(before / 2);
+    expect(c.leanings["republican"]).toBeCloseTo(before / 2);
   });
 });
